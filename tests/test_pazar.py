@@ -618,6 +618,24 @@ def test_genel_kelime_tek_basina_ilgili_saymaz():
     # ürünün bilinen tek kavramı genelse o kavram yeter
     assert ilgili("Dekoratif Süs 3D Baskı", "Ornament", "süs 3d baskı")
     assert not ilgili("Dekoratif Biblo 3D Baskı", "Ornament", "süs 3d baskı")
+
+
+def test_kisa_turkce_kelime_ekli_haliyle_de_uyar():
+    """29 Kasım 2026 günlük çalışması: "köy" başlıktaki "Köyü" ile, "yılbaşı topu" da "Top Süsü" ile
+    eşleşmediği için "Ribbon Christmas Village" ürününün 10 ilanının hepsi alakasız sayıldı."""
+    ilgili = pazar.ilanla_ilgili
+    ad, sorgu = "Ribbon Christmas Village – Snowy Bauble Scene", "yılbaşı köy topu 3d baskı"
+    assert ilgili("Sermen Kreatif LED Işıklı Yılbaşı Köyü - 3D Baskı", ad, sorgu)
+    assert ilgili("Noel Köyleri Dekorasyon 3D Baskı Fiyatı", ad, sorgu)
+    assert ilgili("Fhm 3D Baskı Yılbaşı Top Süsü ve Ayaklı Dekoratif Noel", ad, sorgu)
+    # yalnızca ek sayılır: başka kelime ("toplu"), renk ("koyu") ve yalnızca tema ("yılbaşı") yetmez
+    assert not ilgili("Toplu Sipariş Yılbaşı Hediyesi 3D Baskı", ad, sorgu)
+    assert not ilgili("Koyu Yeşil Yılbaşı Geyiği 3D Baskı", ad, sorgu)
+    assert ilgili("3D Baskı Kuş Evleri", "Bird House", "kuş evi 3d baskı")
+    # "ayı" hayvandır, "ay"ın ekli hâli değil; İngilizce kısa kelimeye ek aranmaz ("cat" → "çatı")
+    assert not ilgili("Sevimli Ayı Biblo 3D Baskı", "Moon Lamp", "ay lamba 3d baskı")
+    assert ilgili("Ay Gece Lambası 3D Baskı", "Moon Lamp", "ay lamba 3d baskı")
+    assert not ilgili("Çatı Oluk Aparatı 3D Baskı", "Cat Figure", "kedi figür 3d baskı")
     # pazar yerinin kategori / arama sayfası ilan değildir
     assert not ilgili("Sayfa 40 – yılbaşı geyiği", "Knitted Reindeer", "örgü geyik 3d baskı")
     assert not ilgili("3D Hediyelikler 🎁 - Sevdiklerinizi Mutlu Edin - Sayfa 8", "Knitted Reindeer", "örgü geyik 3d baskı")

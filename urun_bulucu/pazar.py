@@ -922,10 +922,30 @@ def ilgi_kavramlari(ad: str | None, sorgu: str | None) -> tuple[list[set[str]], 
     return ayirt, genel
 
 
+# Sözlükteki kısa (2-3 harfli) Türkçe kelimeler ("köy", "top", "ev", "süs"): ilan başlığında çoğunlukla ekli
+# geçer ("Yılbaşı Köyü", "Kuş Evleri"). Yalnızca şu ekler sayılır; kelimenin başına bakmak yetmez ("top" →
+# "toplu", "toptan" olmasın). İngilizce kısa kelimelere uygulanmaz ("cat" → "çatı" olmasın).
+_KISA_TR_N = {n for sozluk in (CEVIRI, IFADELER, YABANCI, YABANCI_IFADELER) for k, v in sozluk.items() if k != v
+              for n in _norm(v).split() if 2 <= len(n) <= 3}
+_KISA_EKLER = {"i", "u", "si", "su", "lar", "ler", "lari", "leri"}
+_EKLI_DEGIL = {"ayi"}                            # "ayı" hayvandır, "ay"ın ekli hâli sayılmaz
+_KOYU = re.compile(r"\bkoyu\b", re.IGNORECASE)   # renk; harfler sadeleşince "köyü" ile aynı görünür
+
+
+def _kisa_tr_uyar(bicim: str, kelime: str) -> bool:
+    """Kısa Türkçe kelime ekli hâliyle ("köy" → "köyü", "ev" → "evleri"), ekli biçim yalın hâliyle
+    ("yılbaşı topu" → "Yılbaşı Top Süsü") uyar."""
+    kok = bicim[:-1] if bicim[-1:] in ("i", "u") and bicim[:-1] in _KISA_TR_N and bicim not in _EKLI_DEGIL else bicim
+    if kok not in _KISA_TR_N:
+        return False
+    return kelime == kok or (kelime.startswith(kok) and kelime[len(kok):] in _KISA_EKLER and kelime not in _EKLI_DEGIL)
+
+
 def _ilan_kelime_uyar(bicim: str, kelime: str) -> bool:
     """_kelime_uyar + iyelik ekli ya da İngilizce çoğul biçimin yalın hâli ("ağacı" → "ağaç", "standı" →
-    "stand", "tealights" → "tealight")."""
-    return _kelime_uyar(bicim, kelime) or (len(bicim) >= 5 and bicim[-1] in "ius" and kelime.startswith(bicim[:-1]))
+    "stand", "tealights" → "tealight") + kısa Türkçe kelimelerin ekli hâli (_kisa_tr_uyar)."""
+    return (_kelime_uyar(bicim, kelime) or (len(bicim) >= 5 and bicim[-1] in "ius" and kelime.startswith(bicim[:-1]))
+            or _kisa_tr_uyar(bicim, kelime))
 
 
 def _kavram_gecer(kavram: set[str], kelimeler: list[str]) -> bool:
@@ -966,7 +986,7 @@ def ilanla_ilgili(baslik: str | None, ad: str | None, sorgu: str | None) -> bool
     ayirt, genel = ilgi_kavramlari(ad, sorgu)
     if not ayirt and not genel:
         return True   # ne arandığı bilinmiyor: karar verilemez, ilan tutulur
-    kelimeler = re.findall(r"[a-z0-9]+", _norm(baslik))
+    kelimeler = re.findall(r"[a-z0-9]+", _norm(_KOYU.sub(" ", baslik)))
     if any(_kavram_gecer(k, kelimeler) for k in ayirt) or any(_belirli_tip_gecer(k, kelimeler) for k in ayirt + genel):
         return True
     gecen = [k for k in genel if _kavram_gecer(k, kelimeler)]
