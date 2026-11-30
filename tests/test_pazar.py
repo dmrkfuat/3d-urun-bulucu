@@ -155,6 +155,18 @@ def test_ayni_urun_metin_aramasi_iki_kavram_ister():
     assert o["found_count"] == 0
 
 
+def test_ayni_urun_metin_aramasi_cok_kavramli_modelde_cogunluk_ister():
+    """30 Kasım 2026: dört kavramlı sette "geyik" + "ağaç" geçen 11 farklı yılbaşı süsü aynı ürün sayıldı."""
+    ad = "Modern Christmas Decor Set Tree Reindeer Angel"
+    assert len(pazar.kavramlar(ad)) == 4
+    o = pazar.ozetle(1, [_s("Geyik Figürlü Yılbaşı Ağacı Süsü 4'lü Set 3D Baskı", price=269.0),
+                         _s("Modern Yılbaşı Seti: Ağaç, Geyik ve Melek 3D Baskı", price=640.0),
+                         _s("Geyikli Ağaç Süsü 3D Baskı", "görsel", 300.0)], None, ad)
+    assert [r["birebir"] for r in o["results"]] == [False, True, True]   # görsel eşleşmede iki kavram yeter
+    assert (o["found_count"], o["min_price"], o["max_price"]) == (2, 300.0, 640.0)
+    assert o["results"][0]["ilgili"] is True                              # benzer ürün olarak kalır
+
+
 def test_ayni_urun_gorsel_eslesme():
     ad = "MYLITOS MINI GRINCH"
     o = pazar.ozetle(1, [_s("YAMAN3D 20'li Mini Grinch Figür Seti – Noel Şapkalı", "görsel", 200.0),

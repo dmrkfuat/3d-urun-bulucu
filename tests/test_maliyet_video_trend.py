@@ -180,6 +180,22 @@ def test_benzer_urun_fiyatlari_da_fiyata_katilir():
     assert f["price_tl"] == 345 and f["piyasa"] == {"medyan": 380, "fiyatli": 3, "satis_sonucu": 3}
 
 
+def test_kaydi_zayiflayan_urun_maliyet_fiyatina_doner():
+    """30 Kasım 2026: fiyat eski kayda göre 120 → 300 oldu, aynı çalışmada ürün yeniden arandı ve yeni
+    kayıtta tek fiyatlı ilan kaldı; fiyat 300'de asılı kaldı."""
+    u = urun(1, "Puppy", 10, 100, print_time_min=60, weight_g=20, cost_tl=40.0, price_tl=120, hourly_profit_tl=80.0)
+    maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([330, 340, 350, 400, 500, 600], birebir=False)})
+    assert u["price_tl"] == 310 and u["piyasa"]["benzer"] is True      # çeyrek 342,5 × 0,9 → 310
+    assert maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([234], birebir=False)}) == [u]
+    assert u["price_tl"] == 120 and u["hourly_profit_tl"] == 80.0 and "piyasa" not in u
+    assert puanlama.fiyat_ayrintisi(u) == {"fiyat_kaynagi": "maliyet", "maliyet_fiyati": 120, "piyasa_bilgisi": None}
+    assert maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([234], birebir=False)}) == []   # zaten maliyet fiyatında
+    # kaydı hiç okunamayan ürün olduğu gibi kalır
+    v = urun(2, "X", 10, 100, print_time_min=60, weight_g=20, cost_tl=40.0, price_tl=120, hourly_profit_tl=80.0)
+    maliyet.piyasaya_uygula([v], {2: _pazar_kaydi([330, 340, 350, 400, 500, 600], birebir=False)})
+    assert maliyet.piyasaya_uygula([v], {}) == [] and v["price_tl"] == 310
+
+
 def test_piyasaya_gore_fiyat():
     u = urun(1, "Ring", 10, 100, print_time_min=60, weight_g=20, cost_tl=20.6, price_tl=65, hourly_profit_tl=44.4)
     guncel = maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([300, 380, 400, 450])})

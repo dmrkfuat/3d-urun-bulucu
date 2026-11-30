@@ -65,7 +65,9 @@ def piyasaya_uygula(urunler: list[dict], kayitlar: dict[int, dict]) -> list[dict
     """Piyasa verisi olan ürünlerde önerilen fiyatı ve saatlik kazancı piyasaya göre günceller; ürüne
     'piyasa' ve 'maliyet_fiyati' ekler. Güncellenenleri döndürür. Aynı ürünün en az PIYASA_EN_AZ_FIYATLI
     fiyatı varsa onların ortancası, yoksa en az PIYASA_EN_AZ_BENZER benzer ürün fiyatı (benzer_fiyati;
-    'piyasa' kaydında "benzer": True) kullanılır."""
+    'piyasa' kaydında "benzer": True) kullanılır. Daha önce piyasaya göre fiyatlanmış bir ürünün kaydı
+    artık fiyat vermiyorsa (aynı çalışmada yeniden arandı, fiyatlı ilan azaldı) maliyete göre fiyata döner:
+    fiyat, silinmiş bir kayda dayanmasın."""
     guncellenen = []
     for u in urunler:
         o = kayitlar.get(u.get("id"))
@@ -74,25 +76,30 @@ def piyasaya_uygula(urunler: list[dict], kayitlar: dict[int, dict]) -> list[dict
         sonuclar = o.get("results") or []
         maliyet_fiyati = u.get("maliyet_fiyati") or u.get("price_tl")   # ikinci uygulamada ilk fiyat esas alınır
         fiyatlar = pazar.fiyat_kumesi(sonuclar)
+        yeni = bilgi = None
         if len(fiyatlar) >= config.PIYASA_EN_AZ_FIYATLI:
             medyan = statistics.median(fiyatlar)
             yeni = piyasa_fiyati(u["cost_tl"], medyan)
             bilgi = {"medyan": round(medyan), "fiyatli": len(fiyatlar), "satis_sonucu": int(o.get("found_count") or 0)}
-        else:
+        elif maliyet_fiyati:
             fiyatlar = pazar.benzer_fiyat_kumesi(sonuclar)
-            if len(fiyatlar) < config.PIYASA_EN_AZ_BENZER or not maliyet_fiyati:
+            if len(fiyatlar) >= config.PIYASA_EN_AZ_BENZER:
+                medyan = statistics.median(fiyatlar)
+                ceyrek = statistics.quantiles(fiyatlar, n=4, method="inclusive")[0]
+                yeni = benzer_fiyati(maliyet_fiyati, u["cost_tl"], ceyrek, medyan)
+                bilgi = {"medyan": round(medyan), "ceyrek": round(ceyrek), "fiyatli": len(fiyatlar),
+                         "satis_sonucu": int(o.get("found_count") or 0), "benzer": True}
+        if yeni is None:
+            if not u.get("piyasa"):
                 continue
-            medyan = statistics.median(fiyatlar)
-            ceyrek = statistics.quantiles(fiyatlar, n=4, method="inclusive")[0]
-            yeni = benzer_fiyati(maliyet_fiyati, u["cost_tl"], ceyrek, medyan)
-            if yeni is None:
-                continue
-            bilgi = {"medyan": round(medyan), "ceyrek": round(ceyrek), "fiyatli": len(fiyatlar),
-                     "satis_sonucu": int(o.get("found_count") or 0), "benzer": True}
+            yeni, bilgi = maliyet_fiyati, None   # önceki piyasa fiyatının dayanağı kalmadı
         u["maliyet_fiyati"] = maliyet_fiyati
         u["price_tl"] = yeni
         u["hourly_profit_tl"] = round((u["price_tl"] - u["cost_tl"]) / (u["print_time_min"] / 60), 1)
-        u["piyasa"] = bilgi
+        if bilgi:
+            u["piyasa"] = bilgi
+        else:
+            u.pop("piyasa", None)
         guncellenen.append(u)
     return guncellenen
 

@@ -744,7 +744,9 @@ def bagimsiz_etiket(satici: str | None) -> str | None:
 # - Görsel eşleşme (Lens, görsele benzediği için gelmiş): ayırt edici kavramların en az ikisi
 #   (model tek kavramlıysa o) başlıkta geçmeli.
 # - Metin araması (Google Alışveriş, yalnızca kelimelere göre gelmiş): görsel bir doğrulama yok;
-#   model en az iki ayırt edici kavrama sahip olmalı ve en az ikisi başlıkta geçmeli.
+#   model en az iki ayırt edici kavrama sahip olmalı ve kavramların çoğu (en az ikisi; dört kavramda üçü)
+#   başlıkta geçmeli. "Tree Reindeer Angel" setinde "geyik" + "ağaç" geçen her yılbaşı süsü aynı ürün
+#   sayılıyordu (30 Kasım 2026: 11 farklı geyik süsü).
 # Yalnızca aynı ürün sayılan sonuçlar fiyat istatistiğine ve piyasa bonusuna girer; diğerleri "aynı
 # kategoride" olarak ayrıca gösterilir. Önerilen fiyat önce aynı ürünlerden hesaplanır; yeterli fiyat yoksa
 # benzer ürünlerin fiyatlarına bakılır (benzer_fiyat_kumesi, maliyet.piyasaya_uygula).
@@ -883,7 +885,9 @@ def ayni_urun_mu(r: dict, kav: list[set[str]]) -> bool:
         if yer:
             kullanilan |= yer
             eslesen += 1
-    return eslesen >= min(2, len(kav))
+    if r.get("kaynak") == "görsel":
+        return eslesen >= min(2, len(kav))
+    return eslesen >= max(2, len(kav) // 2 + 1)   # metin araması: kavramların çoğu (4 kavramda 3)
 
 
 def gorselle_kontrol(sonuclar: list[dict], urun: dict, dogrulayici) -> tuple[list[dict], bool]:
