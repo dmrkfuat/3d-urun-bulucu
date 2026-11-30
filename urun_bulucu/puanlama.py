@@ -59,7 +59,7 @@ def piyasa_bonusu(u: dict) -> tuple[int, str | None]:
     """Türkiye'deki 3D baskı benzerlerinin fiyatına göre bonus (piyasa verisi olan ürünler):
     piyasa fiyatı maliyeti iyi karşılıyorsa +, karşılamıyorsa -; pazar çok kalabalıksa -2."""
     p = u.get("piyasa")
-    if not p or not u.get("cost_tl"):
+    if not p or p.get("benzer") or not u.get("cost_tl"):   # benzer ürün fiyatı bonus vermez (aynı ürün değil)
         return 0, None
     oran = p["medyan"] / u["cost_tl"]
     if oran >= 5:
@@ -80,7 +80,8 @@ def piyasa_bonusu(u: dict) -> tuple[int, str | None]:
 
 def fiyat_ayrintisi(u: dict) -> dict:
     """score_detail'e yazılan fiyat bilgisi (panel ve rapor için)."""
-    return {"fiyat_kaynagi": "piyasa" if u.get("piyasa") else "maliyet",
+    p = u.get("piyasa")
+    return {"fiyat_kaynagi": "benzer" if p and p.get("benzer") else "piyasa" if p else "maliyet",
             "maliyet_fiyati": u.get("maliyet_fiyati"), "piyasa_bilgisi": u.get("piyasa")}
 
 

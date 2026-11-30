@@ -745,8 +745,9 @@ def bagimsiz_etiket(satici: str | None) -> str | None:
 #   (model tek kavramlıysa o) başlıkta geçmeli.
 # - Metin araması (Google Alışveriş, yalnızca kelimelere göre gelmiş): görsel bir doğrulama yok;
 #   model en az iki ayırt edici kavrama sahip olmalı ve en az ikisi başlıkta geçmeli.
-# Yalnızca aynı ürün sayılan sonuçlar fiyat istatistiğine, önerilen fiyata ve piyasa bonusuna girer;
-# diğerleri "aynı kategoride" olarak ayrıca gösterilir.
+# Yalnızca aynı ürün sayılan sonuçlar fiyat istatistiğine ve piyasa bonusuna girer; diğerleri "aynı
+# kategoride" olarak ayrıca gösterilir. Önerilen fiyat önce aynı ürünlerden hesaplanır; yeterli fiyat yoksa
+# benzer ürünlerin fiyatlarına bakılır (benzer_fiyat_kumesi, maliyet.piyasaya_uygula).
 GENEL_KAVRAMLAR = {
     # sezon / tema
     "christmas", "xmas", "holiday", "holidays", "festive", "winter", "halloween", "easter", "valentine",
@@ -1188,14 +1189,36 @@ def fiyat_kumesi(sonuclar: list[dict]) -> list[float]:
     return _fiyat_kumesi(sonuclar)
 
 
-def _fiyat_kumesi(sonuclar: list[dict]) -> list[float]:
-    """Fiyat istatistiği: yalnızca AYNI ürün sayılan (birebir) fiyatlı sonuçlar; ortancadan 5 kat
-    uzak uç değerler atılır. Aynı kategorideki farklı ürünlerin fiyatı katılmaz."""
-    fiyatlar = [r["price"] for r in sonuclar if r.get("price") is not None and r.get("birebir")]
+def _kirp(fiyatlar: list[float]) -> list[float]:
+    """Ortancadan 5 kat uzak uç değerleri atar (en az 3 fiyat varsa)."""
     if len(fiyatlar) < 3:
         return fiyatlar
     orta = statistics.median(fiyatlar)
     return [f for f in fiyatlar if orta / 5 <= f <= orta * 5]
+
+
+def _fiyat_kumesi(sonuclar: list[dict]) -> list[float]:
+    """Fiyat istatistiği: yalnızca AYNI ürün sayılan (birebir) fiyatlı sonuçlar; ortancadan 5 kat
+    uzak uç değerler atılır. Aynı kategorideki farklı ürünlerin fiyatı katılmaz."""
+    return _kirp([r["price"] for r in sonuclar if r.get("price") is not None and r.get("birebir")])
+
+
+def benzer_fiyat_kumesi(sonuclar: list[dict]) -> list[float]:
+    """Aynı ürünün yeterli fiyatı yokken önerilen fiyat için bakılan geniş küme: aynı ürün ve aynı tipteki
+    benzer ürünlerin fiyatları (ilgisiz ilanlar ve sosyal medya hariç), uç değerler atılmış."""
+    return _kirp([r["price"] for r in sonuclar if r.get("price") is not None and r.get("kaynak") != "sosyal"
+                  and (r.get("birebir") or r.get("ilgili") is not False)])
+
+
+def _benzer_eki(o: dict | None) -> str:
+    """ " (aynı kategoride 11 farklı ürün: 145–599 TL, ortanca 337 TL)"; benzer ürün yoksa boş."""
+    benzer = benzer_urunler(o)
+    if not benzer:
+        return ""
+    fiyatlar = _kirp([r["price"] for r in benzer if r.get("price") is not None])
+    fiyat = (f": {min(fiyatlar):.0f}–{max(fiyatlar):.0f} TL, ortanca {statistics.median(fiyatlar):.0f} TL"
+             if fiyatlar else "")
+    return f" (aynı kategoride {len(benzer)} farklı ürün{fiyat})"
 
 
 def ayni_urunler(o: dict | None) -> list[dict]:
@@ -1203,8 +1226,9 @@ def ayni_urunler(o: dict | None) -> list[dict]:
 
 
 def benzer_urunler(o: dict | None) -> list[dict]:
-    """Aynı kategoride ama aynı ürün sayılmayan satış sonuçları (fiyata katılmaz). Ürünle ilgisiz
-    çıkan ilanlar (ilgili=False: 3D yazıcı, alakasız ürün) sayılmaz."""
+    """Aynı kategoride ama aynı ürün sayılmayan satış sonuçları (fiyat istatistiğine girmez; aynı ürünün
+    fiyatı yoksa önerilen fiyatta kullanılır). Ürünle ilgisiz çıkan ilanlar (ilgili=False: 3D yazıcı,
+    alakasız ürün) sayılmaz."""
     return [r for r in (o or {}).get("results") or []
             if r.get("kaynak") != "sosyal" and not r.get("birebir") and r.get("ilgili") is not False]
 
@@ -1445,8 +1469,7 @@ def calistir(depo, secimler: list[dict], api_key: str, client: httpx.Client | No
 
 
 def fiyat_yazi(o: dict, onerilen_fiyat: float | None = None) -> str:
-    ayni, benzer = ayni_urunler(o), len(benzer_urunler(o))
-    ek = f" (aynı kategoride {benzer} farklı ürün; fiyata katılmadı)" if benzer else ""
+    ayni, ek = ayni_urunler(o), _benzer_eki(o)
     if not ayni:
         return "Aynı ürün Türkiye'de satışta bulunamadı" + ek
     sayac: dict[str, int] = {}

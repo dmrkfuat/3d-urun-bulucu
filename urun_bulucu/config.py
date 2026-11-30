@@ -75,6 +75,12 @@ EN_DUSUK_FIYAT_TL = 50      # önerilen fiyat bunun altına inmez
 PIYASA_FIYAT_ORANI = 0.9
 PIYASA_EN_AZ_KAR_CARPANI = 1.5
 PIYASA_EN_AZ_FIYATLI = 3
+# Aynı ürünün yeterli fiyatı yoksa aynı tipteki benzer ürünlerin fiyatlarına bakılır (en az
+# PIYASA_EN_AZ_BENZER fiyatlı ilan). Benzerler boyutça farklı olabildiği için temkinli: maliyete göre
+# fiyat benzerlerin ucuz çeyreğinin altındaysa oraya çıkarılır, ortancasının üstündeyse oraya indirilir
+# (ikisi de × PIYASA_FIYAT_ORANI; maliyetin PIYASA_EN_AZ_KAR_CARPANI katından aşağı inmez); arasındaysa
+# değişmez. Piyasa bonusu yalnızca aynı ürün fiyatlarından verilir.
+PIYASA_EN_AZ_BENZER = 5
 
 # Satış potansiyeli: saat başına ve parça başına kazanç bu değerlerde tam puan alır.
 SATIS_TAM_SAATLIK_TL = 100

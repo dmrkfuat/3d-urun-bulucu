@@ -77,22 +77,24 @@
     if (dugme) dugme.textContent = planDugmeYazi(planIdleri.has(pid));
   }
   // Satış sonuçları: "birebir" işaretli olanlar MakerWorld modeliyle AYNI ürün (sunucudaki
-  // pazar.ayni_urun_mu kuralı); diğerleri aynı kategoride farklı ürünlerdir, fiyata katılmaz.
+  // pazar.ayni_urun_mu kuralı); diğerleri aynı kategoride farklı ürünlerdir. Önerilen fiyat sunucuda
+  // önce aynı ürünlerden, yeterli fiyat yoksa benzerlerin ucuz çeyreği ve ortancasından hesaplanır.
   const ayniUrunler = (o) => ((o && o.results) || []).filter((r) => r.kaynak !== "sosyal" && r.birebir);
   // "ilgili: false" (sunucudaki pazar.ilanla_ilgili): 3D yazıcı ya da alakasız ilan; benzer ürün sayılmaz.
   const benzerUrunler = (o) => ((o && o.results) || []).filter((r) => r.kaynak !== "sosyal" && !r.birebir && r.ilgili !== false);
   const pazarYazi = (o, onerilen) => {
     if (!o) return "";
-    const ayni = ayniUrunler(o), benzer = benzerUrunler(o).length;
-    const ek = benzer ? ` (aynı kategoride ${benzer} farklı ürün; fiyata katılmadı)` : "";
+    const ayni = ayniUrunler(o), benzer = benzerUrunler(o);
+    const ortanca = (d) => { const k = [...d].sort((a, b) => a - b); return k.length % 2 ? k[(k.length - 1) / 2] : (k[k.length / 2 - 1] + k[k.length / 2]) / 2; };
+    const kirp = (d) => { if (d.length < 3) return d; const m = ortanca(d); return d.filter((f) => f >= m / 5 && f <= m * 5); };  // uç değerler (sunucuyla aynı kural)
+    const benzerFiyat = kirp(benzer.filter((r) => r.price != null).map((r) => r.price));
+    const ek = benzer.length ? ` (aynı kategoride ${benzer.length} farklı ürün${benzerFiyat.length ? `: ${Math.round(Math.min(...benzerFiyat))}–${Math.round(Math.max(...benzerFiyat))} TL, ortanca ${Math.round(ortanca(benzerFiyat))} TL` : ""})` : "";
     if (!ayni.length) return "🛒 Aynı ürün Türkiye'de satışta bulunamadı" + ek;
     const sayac = {};
     ayni.forEach((r) => { sayac[r.site] = (sayac[r.site] || 0) + 1; });
     const siteler = Object.entries(sayac).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([s, n]) => `${s} ${n}`).join(", ");
-    const ortanca = (d) => { const k = [...d].sort((a, b) => a - b); return k.length % 2 ? k[(k.length - 1) / 2] : (k[k.length / 2 - 1] + k[k.length / 2]) / 2; };
-    let kume = ayni.filter((r) => r.price != null).map((r) => r.price);
+    const kume = kirp(ayni.filter((r) => r.price != null).map((r) => r.price));
     if (!kume.length) return `🛒 Aynı ürün satışta: ${siteler}` + ek;
-    if (kume.length >= 3) { const m = ortanca(kume); kume = kume.filter((f) => f >= m / 5 && f <= m * 5); }  // uç değerler (sunucuyla aynı kural)
     return `🛒 Aynı ürün satışta: ${siteler} · ${Math.round(Math.min(...kume))}–${Math.round(Math.max(...kume))} TL (ortanca ${Math.round(ortanca(kume))} TL)` +
       (onerilen ? ` · senin fiyatın ${Math.round(onerilen)} TL` : "") + ek;
   };
@@ -100,7 +102,7 @@
   const pazarListesi = (o) => {
     const ayni = ayniUrunler(o), benzer = benzerUrunler(o);
     return (ayni.length ? `<p style="margin:6px 0 2px"><b>Aynı ürün</b></p><ul style="margin:0;padding-left:18px">${ayni.slice(0, 10).map(satisSatiri).join("")}</ul>` : "")
-      + (benzer.length ? `<p class="muted" style="margin:8px 0 2px">Aynı kategoride, farklı ürünler (fiyata katılmadı)</p><ul class="muted" style="margin:0;padding-left:18px">${benzer.slice(0, 5).map(satisSatiri).join("")}</ul>` : "");
+      + (benzer.length ? `<p class="muted" style="margin:8px 0 2px">Aynı kategoride, farklı ürünler (aynı ürünün fiyatı yoksa önerilen fiyatta kullanılır)</p><ul class="muted" style="margin:0;padding-left:18px">${benzer.slice(0, 5).map(satisSatiri).join("")}</ul>` : "");
   };
   const grafikler = new Map();
 

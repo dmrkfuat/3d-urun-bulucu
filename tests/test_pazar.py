@@ -116,7 +116,8 @@ def test_ayikla_ve_ozetle(monkeypatch):
     o = pazar.ozetle(5, pazar.birlestir(g, m), "fidget yüzük 3d baskı")
     assert (o["found_count"], o["min_price"], pazar.medyan(o)) == (0, None, None)
     assert pazar.fiyat_yazi(o, 65) == ("Aynı ürün Türkiye'de satışta bulunamadı "
-                                       "(aynı kategoride 7 farklı ürün; fiyata katılmadı)")
+                                       "(aynı kategoride 7 farklı ürün: 135–279 TL, ortanca 204 TL)")
+    assert pazar.benzer_fiyat_kumesi(o["results"]) == [134.99, 179.0, 229.0, 279.0]   # 65.918 TL uç değer atılır
     # Aynı ürün sayılanlar: 65.918 TL uç değer istatistikten atılır (ortancanın 5 katından fazla)
     o = pazar.ozetle(5, [{**r, "birebir": True} for r in pazar.birlestir(g, m)], "fidget yüzük 3d baskı")
     assert (o["found_count"], o["min_price"], o["max_price"], o["currency"]) == (7, 134.99, 279.0, "TL")
@@ -348,7 +349,7 @@ def test_rapor_ve_telegram():
     o = {secimler[0]["product_id"]: pazar.ozetle(1, sonuclar)}
     md = ozet.markdown(date(2026, 11, 9), secimler, 1, "SQLite", o)
     assert "**Türkiye'de satışta:** Aynı ürün satışta: Pixu3D 3" in md and "senin önerilen fiyatın 65 TL" in md
-    assert "(aynı kategoride 1 farklı ürün; fiyata katılmadı)" in md
+    assert "(aynı kategoride 1 farklı ürün: 279–279 TL, ortanca 279 TL)" in md
     assert "  - Trendyol: [Print Forge 3D Baskı Katlanabilir Yüzük]" in md
     assert "PLA Fidget Yıldızı" not in md                    # farklı ürün bağlantı olarak listelenmez
     m = bildirim.mesajlar(date(2026, 11, 9), secimler, pazar_sonuclari=o)
