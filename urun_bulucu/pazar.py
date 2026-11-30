@@ -483,6 +483,17 @@ def yedek_ayarla(serper_key: str | None) -> None:
     YEDEK_KEY = (serper_key or "").strip()
 
 
+def _urun_linki(x: dict) -> str | None:
+    """Serper çoğu alışveriş sonucunda bağlantı vermez (Kasım 2026); bağlantısız sonuç elendiği için fiyatlı
+    ilanların neredeyse hepsi kayboluyordu. Bağlantı olarak ilan başlığıyla Google Alışveriş araması verilir
+    (ilk sonuç o ilandır; ürün kimliğiyle kurulan bağlantı boş sayfa açıyor). Site, satıcı adından bulunur
+    (site_bul); pazar yerlerinde kullanıcıya sitenin kendi araması gösterilir (satis_linki)."""
+    baslik = str(x.get("title") or "").strip()
+    if not baslik:
+        return None
+    return f"https://www.google.com/search?udm=28&gl=tr&hl=tr&q={quote_plus(baslik[:80])}"
+
+
 def serper_alisveris(api_key: str, params: dict, client: httpx.Client | None = None) -> dict:
     """Serper.dev Google Alışveriş; yanıt SerpApi'nin 'shopping_results' biçimine çevrilir.
     SerpApi'ye özel süzgeçler (shoprs) Serper'da yoktur; o aramalar boş döner."""
@@ -499,7 +510,7 @@ def serper_alisveris(api_key: str, params: dict, client: httpx.Client | None = N
         raise PazarHatasi(f"Serper: {veri.get('message') or yanit.status_code}")
     sonuc = []
     for x in veri.get("shopping") or []:
-        sonuc.append({"title": x.get("title"), "source": x.get("source"), "link": x.get("link"),
+        sonuc.append({"title": x.get("title"), "source": x.get("source"), "link": x.get("link") or _urun_linki(x),
                       "price": x.get("price"), "extracted_price": _fiyat_metinden(x.get("price")),
                       "thumbnail": x.get("imageUrl"), "kaynak_api": "serper"})
     return {"shopping_results": sonuc}
@@ -1297,6 +1308,20 @@ def sorgu_degisti(o: dict | None, urun: dict) -> bool:
     return not all(any(_ayni_kelime(y, e) for e in eski_kelimeler) for y in _sorgu_kelimeleri(yeni))
 
 
+def eksik_arama(o: dict | None) -> bool:
+    """Kayıt, alışveriş sonuçlarının elendiği aralıkta mı yapılmış (config.PAZAR_EKSIK_ARALIK)?"""
+    try:
+        bas, son = (_zaman(t) for t in config.PAZAR_EKSIK_ARALIK)
+        return bas <= _zaman((o or {})["checked_at"]) < son
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def yeniden_aranmali(o: dict | None, urun: dict) -> bool:
+    """Süresi dolmamış kayıt yine de yeniden aranmalı mı: arama metni değişti ya da arama eksik yapıldı."""
+    return eksik_arama(o) or sorgu_degisti(o, urun)
+
+
 def gorselleri_tasi(sonuclar: list[dict], o: dict | None, gun: int) -> list[dict]:
     """Görselle arama (Lens) yapılmadan yenilenen aramada, süresi dolmamış eski kaydın görsel eşleşmeleri
     ve sosyal medya sonuçları korunur: arama metnine bağlı değiller ve yeniden bulunamazlar."""
@@ -1318,7 +1343,8 @@ def secilecekler(secimler: list[dict], kontrol_tarihleri: dict[int, str], simdi:
                  adet: int | None = None, kayitlar: dict[int, dict] | None = None) -> list[dict]:
     """Bugün aranacak ürünler: özetteki sıraya göre (1. ürün önce); yakında aranmışlar atlanır.
     PAZAR_KURAL_TARIHI'nden önceki aramalar (eski kurallarla yapılmış) eskimiş sayılır.
-    `kayitlar` verilirse yakında aranmış ama arama metni değişmiş ürünler de aranır (sorgu_degisti);
+    `kayitlar` verilirse yakında aranmış ama arama metni değişmiş ya da eksik aranmış ürünler de aranır
+    (yeniden_aranmali);
     hiç aranmamış ve süresi dolmuş ürünler onlardan önce gelir."""
     simdi = simdi or datetime.now(timezone.utc)
     adet = config.PAZAR_GUNLUK_ADET if adet is None else adet
@@ -1330,7 +1356,7 @@ def secilecekler(secimler: list[dict], kontrol_tarihleri: dict[int, str], simdi:
         return bool(t) and datetime.fromisoformat(str(t).replace("Z", "+00:00")) >= sinir
 
     def degisti(s: dict) -> bool:
-        return kayitlar is not None and sorgu_degisti(kayitlar.get(s["product_id"]), s["urun"])
+        return kayitlar is not None and yeniden_aranmali(kayitlar.get(s["product_id"]), s["urun"])
 
     adaylar = [s for s in secimler
                if s["urun"].get("image_url") and (not taze(s["product_id"]) or degisti(s))]
@@ -1368,7 +1394,8 @@ def urun_ara(api_key: str, urun: dict, client: httpx.Client | None = None) -> tu
 
 def serper_urun_ara(serper_key: str, urun: dict, client: httpx.Client | None = None) -> tuple[list[dict], str | None]:
     """SerpApi hakkı yokken: görselle arama (Lens) yapılmadan, Serper ile Google Alışveriş + (açıksa)
-    Trendyol / Hepsiburada / Amazon TR site araması. Ürün başına 2 Serper kredisi; sosyal medya sonucu yok."""
+    Trendyol / Hepsiburada / Amazon TR site araması. Ürün başına 3 Serper kredisi (Alışveriş 2 + site 1);
+    sosyal medya sonucu yok."""
     sorgu = arama_metni(urun.get("name"), None, urun.get("tags"))
     if not sorgu:
         return [], None

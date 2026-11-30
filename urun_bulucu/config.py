@@ -111,6 +111,9 @@ PAZAR_KURAL_TARIHI = "2026-11-09T17:49:00+00:00"
 # Arama metni bugünkünden farklı olan kayıtlar süresi dolmadan yeniden aranır (pazar.sorgu_degisti).
 # Sonuçsuz kayıtta arama metni saklanmaz: bu tarihten önceki sonuçsuz kayıtlar da yeniden aranır.
 PAZAR_SORGU_TARIHI = "2026-11-28T20:00:00+00:00"
+# Bu aralıktaki aramalarda Serper alışveriş sonuçları bağlantısız geldiği için elendi, fiyatlı ilanların
+# çoğu kayboldu (pazar._urun_linki); bu aralıkta yapılmış kayıtlar bir kez yeniden aranır (pazar.eksik_arama).
+PAZAR_EKSIK_ARALIK = ("2026-11-27T00:00:00+00:00", "2026-11-30T12:00:00+00:00")
 
 # --- Görsel doğrulama (gorsel.py): ilan fotoğrafı MakerWorld modeliyle aynı ürün mü? (Claude API) ---
 # ANTHROPIC_API_KEY yoksa yapılmaz; o zaman yalnızca başlıktaki kelimelere bakılır (pazar.ayni_urun_mu).
@@ -147,7 +150,7 @@ SERPER_API = "https://google.serper.dev"
 # "<Türkçe ad> 3d baskı site:…" ile aranır (ürün başına 1 Serper kredisi). Siteler doğrudan taranmaz.
 PAZAR_SITE_ARAMA = True
 # SerpApi'nin o günkü bütçesi 0 ise (hak bitti) e-ticaret araması Serper ile, görselle arama (Lens) olmadan
-# sürer: günde bu kadar ürün, ürün başına 2 kredi (Alışveriş + site araması).
+# sürer: günde bu kadar ürün, ürün başına 3 kredi (Alışveriş 2 + site araması 1).
 PAZAR_SERPER_GUNLUK_ADET = 3
 SITE_ARAMA_SITELERI = ["trendyol.com", "hepsiburada.com", "amazon.com.tr"]
 

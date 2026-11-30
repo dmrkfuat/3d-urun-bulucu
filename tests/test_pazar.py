@@ -281,6 +281,26 @@ def test_sorgusu_degisen_urun_yeniden_aranir(monkeypatch):
         == [_s("Yeni ilan")]                                   # süresi dolmuş kayıttan taşınmaz
 
 
+def test_eksik_aranmis_kayit_yeniden_aranir(monkeypatch):
+    """27–30 Kasım 2026: Serper alışveriş sonuçları elendiği için kayıtlar fiyatsız kaldı; bir kez yeniden aranır."""
+    monkeypatch.setattr(config, "PAZAR_KURAL_TARIHI", "2026-01-01T00:00:00+00:00")
+    monkeypatch.setattr(config, "PAZAR_EKSIK_ARALIK", ("2026-11-27T00:00:00+00:00", "2026-11-30T12:00:00+00:00"))
+    simdi = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    kutu = {"name": "Thermoformed Christmas gift box", "tags": [], "image_url": "u"}
+
+    def kayit(tarih):
+        return {"checked_at": tarih, "results": [{**_s("Bir ilan"), "sorgu": "yılbaşı hediye kutu 3d baskı"}]}
+
+    assert pazar.eksik_arama(kayit("2026-11-28T22:45:00+00:00"))
+    assert not pazar.eksik_arama(kayit("2026-11-25T01:00:00+00:00"))     # aralıktan önce (SerpApi ile arandı)
+    assert not pazar.eksik_arama(kayit("2026-11-30T23:00:00+00:00"))     # düzeltmeden sonra: yeniden aranmaz
+    assert not pazar.eksik_arama(None) and not pazar.eksik_arama({"checked_at": None})
+    secimler = [{"rank": i, "product_id": i, "urun": kutu} for i in (1, 2, 3)]
+    kayitlar = {1: kayit("2026-11-28T22:45:00+00:00"), 2: kayit("2026-11-30T23:00:00+00:00")}   # 3: hiç aranmadı
+    tarihler = {pid: o["checked_at"] for pid, o in kayitlar.items()}
+    assert [s["product_id"] for s in pazar.secilecekler(secimler, tarihler, simdi, adet=3, kayitlar=kayitlar)] == [3, 1]
+
+
 def test_calistir_iki_arama_ve_tekrar_aranmaz(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PAZAR_KURAL_TARIHI", "2026-01-01T00:00:00+00:00")
     depo = SqliteDepo(tmp_path / "t.db")

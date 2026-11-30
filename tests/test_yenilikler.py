@@ -81,6 +81,26 @@ def test_serpapi_hakki_bitince_alisveris_serperdan(monkeypatch):
         pazar.lens_ara("KEY", "https://img/x.jpg", None, client)
 
 
+def test_serper_baglantisiz_alisveris_sonucu_elenmez():
+    """30 Kasım 2026: Serper alışveriş sonuçlarının çoğunda "link" yok; bağlantısız sonuç elendiği için
+    fiyatlı ilanlar kayboluyor, piyasaya göre fiyat hiç hesaplanamıyordu."""
+    def handler(r: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"shopping": [
+            {"title": "GTA VI Temalı PS5 DualSense Oyun Kolu Standı 3D Baskı", "source": "Trendyol",
+             "price": "₺474,90", "imageUrl": "https://img/a.jpg", "productId": "10218544659090773036"},
+            {"title": "3D Baskı PS5 Kontrolcü Standı GTA VI", "source": "hepsiburada.com",
+             "price": "₺1.275,45", "imageUrl": "https://img/b.jpg", "productId": "222"},
+            {"title": "", "source": "Trendyol", "price": "₺300,00", "productId": "333"},
+        ]})
+
+    yanit = pazar.serper_alisveris("KEY", {"q": "x"}, httpx.Client(transport=httpx.MockTransport(handler)))
+    sonuc = pazar.alisveris_sonuclari(yanit)
+    assert [(r["site"], r["price"]) for r in sonuc] == [("Trendyol", 474.9), ("Hepsiburada", 1275.45)]
+    assert sonuc[0]["link"] == ("https://www.google.com/search?udm=28&gl=tr&hl=tr"
+                                "&q=GTA+VI+Temal%C4%B1+PS5+DualSense+Oyun+Kolu+Stand%C4%B1+3D+Bask%C4%B1")
+    assert pazar.satis_linki(sonuc[0]).startswith("https://www.trendyol.com/sr?q=")   # kullanıcıya sitenin araması gider
+
+
 class _PazarDepo:
     def __init__(self):
         self.kaydedilen = []
