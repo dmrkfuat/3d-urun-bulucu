@@ -34,13 +34,16 @@ def calistir(bugun: date | None = None) -> int:
 
     kaynak = MakerWorldKaynak()
     print("MakerWorld'den son 30 günün modelleri toplanıyor (yavaş ve az istekle, birkaç dakika sürebilir)...")
+    print("Bugünün arama terimleri: " + ", ".join(
+        t for terimler in config.gunun_kategorileri(bugun).values() for t in terimler))
     try:
         # Toplam detay isteği MAKERWORLD_DETAY_LIMITI civarında: trend + kategori dışı, kalanı aramadan.
         urunler = kaynak.topla(config.KATEGORILER, config.ARAMA_ADET,
                                config.MAKERWORLD_DETAY_LIMITI - config.MAKERWORLD_TREND_ADET
                                - config.GENEL_DETAY_ADET,
                                config.MAKERWORLD_GUN, trend_adet=config.MAKERWORLD_TREND_ADET,
-                               genel_adet=config.GENEL_ARAMA_ADET, genel_detay=config.GENEL_DETAY_ADET)
+                               genel_adet=config.GENEL_ARAMA_ADET, genel_detay=config.GENEL_DETAY_ADET,
+                               arama=config.gunun_kategorileri(bugun))
     except (MakerWorldHatasi, httpx.HTTPError) as e:
         print(f"HATA: MakerWorld'den veri alınamadı: {e}")
         return 1
@@ -92,7 +95,14 @@ def calistir(bugun: date | None = None) -> int:
     puanli = puanlama.puanla(urunler, onceki, bugun, talepler, ig_bonuslari=ig_bonuslari, satis_ozeti=satis_ozeti)
     depo.puanlari_kaydet(puanli)
 
-    secimler = ozet.sec(puanli)
+    try:
+        gecmis = depo.secim_gecmisi(bugun, config.YENI_PENCERE_GUN)
+    except Exception as e:  # noqa: BLE001 — geçmiş okunamazsa eski davranış: yalnızca puan sırası
+        print(f"UYARI: Öneri geçmişi okunamadı (tekrar azaltma kapalı): {e}")
+        gecmis = {}
+    secimler = ozet.sec(puanli, gecmis=gecmis, bugun=bugun)
+    yeni_sayi = sum(1 for s in secimler if s["product_id"] not in gecmis)
+    print(f"Öneriler: {len(secimler)} ürün, {yeni_sayi} tanesi son {config.YENI_PENCERE_GUN} günde ilk kez.")
     if ayarlar.anthropic_key and config.INSTAGRAM_LLM_ACIKLAMA:
         try:
             k = aciklama.claude_ile_yaz(secimler, ayarlar.anthropic_key)

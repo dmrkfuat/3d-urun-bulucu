@@ -19,16 +19,53 @@ KISA_BASKI_SAAT = 12
 OZET_ADET = 10
 # Özette aynı kategoriden en fazla kaç ürün olsun (çeşitlilik için).
 KATEGORI_BASINA_EN_FAZLA = 4
+# Her gün aynı ürünler gelmesin (ozet.sec). Puan değişmez; yalnızca seçim sırası etkilenir.
+# Son TEKRAR_PENCERE_GUN günde TEKRAR_SERBEST_GUN günden fazla önerilen ürün, fazladan her gün için
+# TEKRAR_CEZA_PUAN (en çok TEKRAR_CEZA_EN_FAZLA) puan gerideymiş gibi sıralanır.
+TEKRAR_PENCERE_GUN = 14
+TEKRAR_SERBEST_GUN = 3
+TEKRAR_CEZA_PUAN = 0.8
+TEKRAR_CEZA_EN_FAZLA = 8
+# Listede en az bu kadar "yeni" ürün olsun: son YENI_PENCERE_GUN günde hiç önerilmemiş ve puanı en az
+# YENI_EN_AZ_PUAN. Yeterli değilse listenin en altındaki eski ürünlerin yerine girer.
+YENI_URUN_KONTENJANI = 3
+YENI_PENCERE_GUN = 30
+YENI_EN_AZ_PUAN = 75
 
-# Kategori -> MakerWorld'de aranacak İngilizce terimler.
+# Kategori -> MakerWorld'de aranacak İngilizce terimler. İlk terim her gün aranır; geri kalanlardan her gün
+# DONEN_TERIM_ADET tanesi sırayla aranır (gunun_kategorileri), böylece istek sayısı aynı kalır ama her gün
+# farklı modeller gelir. Trend ve genel listeden gelen modeller bütün terimlerle kategoriye yerleştirilir;
+# bu yüzden terimler kısa kelime parçası olmasın ("lamp" → "clamp" gibi yanlış eşleşir).
 KATEGORILER: dict[str, list[str]] = {
-    "Fidget ve oyuncak": ["fidget", "print in place toy"],
-    "Eklemli figür": ["articulated", "flexi"],
-    "Masa ve ofis düzenleyici": ["desk organizer", "pen holder"],
-    "Ev dekorasyonu ve saksı": ["planter", "vase"],
-    "Hediyelik": ["gift", "keychain"],
-    "Telefon ve kablo aksesuarı": ["phone stand", "cable organizer"],
+    "Fidget ve oyuncak": ["fidget", "print in place toy", "spinner", "puzzle box", "clicker", "stress toy"],
+    "Eklemli figür": ["articulated", "flexi", "articulated dragon", "print in place animal",
+                      "articulated fish", "cute animal figure"],
+    "Masa ve ofis düzenleyici": ["desk organizer", "pen holder", "pencil cup", "business card holder",
+                                 "desk toy", "monitor stand"],
+    "Ev dekorasyonu ve saksı": ["planter", "vase", "night light", "lamp shade", "candle holder", "wall art"],
+    "Hediyelik": ["gift", "keychain", "bookmark", "fridge magnet", "jewelry box", "coaster"],
+    "Telefon ve kablo aksesuarı": ["phone stand", "cable organizer", "headphone stand", "controller stand",
+                                   "charging dock", "cable clip"],
 }
+# Her kategoride ilk terimin yanında her gün kaç terim daha aranır (kategori başına 1 + bu kadar arama).
+DONEN_TERIM_ADET = 1
+
+
+def gunun_kategorileri(gun, kategoriler: dict[str, list[str]] | None = None,
+                       adet: int | None = None) -> dict[str, list[str]]:
+    """Bugün aranacak terimler: her kategorinin ilk terimi + geri kalanlardan sırası gelen `adet` tanesi.
+    Sıra günün tarihine bağlıdır; aynı gün iki çalışma aynı terimleri arar."""
+    kategoriler = KATEGORILER if kategoriler is None else kategoriler
+    adet = DONEN_TERIM_ADET if adet is None else adet
+    sonuc = {}
+    for kategori, terimler in kategoriler.items():
+        sabit, donen = terimler[:1], terimler[1:]
+        if donen and adet > 0:
+            bas = (gun.toordinal() * adet) % len(donen)
+            sonuc[kategori] = sabit + [donen[(bas + i) % len(donen)] for i in range(min(adet, len(donen)))]
+        else:
+            sonuc[kategori] = list(sabit)
+    return sonuc
 
 # Her terim için kaç arama sonucu alınacak.
 ARAMA_ADET = 30

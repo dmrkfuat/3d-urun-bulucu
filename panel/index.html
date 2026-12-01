@@ -159,6 +159,7 @@
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
   td.sayi, th.sayi { text-align: right; font-variant-numeric: tabular-nums; }
   .tablo-kap { overflow-x: auto; margin-bottom: 20px; }
+  .katalogGorsel { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--chip); border: 1px solid var(--line); display: block; }
   h2 { font-size: 16px; margin: 20px 0 8px; }
   [hidden] { display: none !important; }
 </style>
@@ -185,7 +186,7 @@
         </div>
         <!-- İş akışı sırasıyla: ne üreteyim → üret → Instagram'da paylaş → siparişi takip et -->
         <nav class="sekmeler order-3 lg:order-none w-full lg:w-auto flex items-center gap-1 p-1 rounded-xl bg-surface-container-low overflow-x-auto" role="tablist">
-          <button role="tab" data-sekme="liste" data-kapsar="kesif" aria-selected="true" class="sekme">Ürünler</button>
+          <button role="tab" data-sekme="liste" data-kapsar="kesif tum" aria-selected="true" class="sekme">Ürünler</button>
           <button role="tab" data-sekme="plan" aria-selected="false" class="sekme">Üretim</button>
           <button role="tab" data-sekme="instagram" aria-selected="false" class="sekme">Instagram</button>
           <button role="tab" data-sekme="siparis" aria-selected="false" class="sekme">Siparişler</button>
@@ -199,7 +200,6 @@
           <div id="digerKap" class="relative">
             <button type="button" id="digerDugme" class="sekme" aria-haspopup="true" aria-expanded="false">Diğer ▾</button>
             <div id="digerMenu" class="digerMenu" hidden>
-              <button type="button" data-sekme="tum" aria-selected="false">Tüm ürünler</button>
               <button type="button" data-sekme="performans" aria-selected="false">Bastıklarım ve sattıklarım</button>
               <button type="button" data-sekme="tasarimci" aria-selected="false">Tasarımcılar</button>
               <div class="digerAyrac"></div>
@@ -215,6 +215,7 @@
     <div id="urunAlt" class="altSekme" role="tablist">
       <button type="button" role="tab" data-sekme="liste" aria-selected="true">Bugünün önerileri</button>
       <button type="button" role="tab" data-sekme="kesif" aria-selected="false">Türkiye'de çok satanlar</button>
+      <button type="button" role="tab" data-sekme="tum" aria-selected="false">Katalog</button>
     </div>
 
     <div id="listeSekmesi">
@@ -229,14 +230,15 @@
 
     <div id="tumSekmesi" hidden>
       <div class="arac">
-        <input id="tumAra" type="text" placeholder="Ara (ör. dragon, vase)" aria-label="Ara">
-        <label>Son <select id="tumGun"><option value="7">7 gün</option><option value="30">30 gün</option><option value="3650">tümü</option></select></label>
+        <input id="tumAra" type="text" placeholder="Katalogda ara (ör. dragon, vase)" aria-label="Katalogda ara">
+        <label>Son <select id="tumGun"><option value="7">7 gün</option><option value="30">30 gün</option><option value="3650" selected>tümü</option></select></label>
         <label>Sırala <select id="tumSira">
           <option value="score">Puan</option><option value="hourly_profit_tl">Saatlik kazanç</option>
           <option value="print_time_min">En kısa baskı</option><option value="downloads">İndirme</option>
           <option value="cost_tl">En düşük maliyet</option><option value="last_seen">En yeni görülen</option>
         </select></label>
         <label>Kategori <select id="tumKategori"><option value="">Hepsi</option></select></label>
+        <label><input type="checkbox" id="tumYeni"> Hiç önerilmemişler</label>
       </div>
       <p id="tumBilgi" class="muted"></p>
       <div class="tablo-kap"><table id="tumTablo"></table></div>

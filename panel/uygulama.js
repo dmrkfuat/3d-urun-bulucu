@@ -122,12 +122,12 @@
   $("#cikis").addEventListener("click", async () => { await sb.auth.signOut(); goster("#girisEkrani"); });
 
   // ------------------------------------------------------------ sekmeler
-  // Ana sekmeler iş akışı sırasıyladır (ne üreteyim → üret → Instagram → sipariş). "Ürünler" iki görünüm
-  // içerir (bugünün önerileri, Türkiye'de çok satanlar); az kullanılan ekranlar "Diğer" menüsündedir.
+  // Ana sekmeler iş akışı sırasıyladır (ne üreteyim → üret → Instagram → sipariş). "Ürünler" üç görünüm
+  // içerir (bugünün önerileri, Türkiye'de çok satanlar, katalog); az kullanılan ekranlar "Diğer" menüsündedir.
   const SEKME_YUKLE = { liste: () => kartlariCiz(), tum: () => tumYukle(), plan: () => planYukle(),
                         tasarimci: () => tasarimciYukle(), performans: () => performansYukle(),
                         kesif: () => kesifYukle(), instagram: () => igYukle(), siparis: () => siparisYukle() };
-  const DIGER_SEKMELER = ["tum", "performans", "tasarimci"];
+  const DIGER_SEKMELER = ["performans", "tasarimci"];
   const digerKapat = () => { $("#digerMenu").hidden = true; $("#digerDugme").setAttribute("aria-expanded", "false"); };
   function sekmeAc(ad) {
     document.querySelectorAll("[data-sekme]").forEach((x) => {
@@ -135,7 +135,7 @@
       x.setAttribute("aria-selected", String(secili));
     });
     for (const s of Object.keys(SEKME_YUKLE)) $(`#${s}Sekmesi`).hidden = s !== ad;
-    $("#urunAlt").hidden = !["liste", "kesif"].includes(ad);
+    $("#urunAlt").hidden = !["liste", "kesif", "tum"].includes(ad);
     $("#digerDugme").classList.toggle("secili", DIGER_SEKMELER.includes(ad));
     digerKapat();
     Promise.resolve(SEKME_YUKLE[ad]()).catch((e) => durumYaz("Veri alınamadı: " + (e.message || e), true));
@@ -1723,35 +1723,45 @@
     else if (!$("#sipCekmece").contains(document.activeElement)) sipCekmeCiz();   // yazılan alanı bozma
   }, 10000);
 
-  // ------------------------------------------------------------ tüm ürünler
-  let tumZaman;
+  // ------------------------------------------------------------ katalog (veritabanındaki bütün ürünler)
+  let tumZaman, oneriSayisi = null;
+  const KATALOG_SINIR = 1000;
   async function tumYukle() {
     const gun = Number($("#tumGun").value), sira = $("#tumSira").value, ara = $("#tumAra").value.trim();
     const artan = ["print_time_min", "cost_tl"].includes(sira);
     let q = sb.from("products").select("id,name,url,category,score,print_time_min,cost_tl,price_tl,hourly_profit_tl,downloads,likes,trend_rank,image_url,last_seen")
       .gte("last_seen", new Date(Date.now() - gun * 864e5).toISOString())
-      .order(sira, { ascending: artan, nullsFirst: false }).limit(200);
+      .order(sira, { ascending: artan, nullsFirst: false }).limit(KATALOG_SINIR);
     if (ara) q = q.ilike("name", `%${ara.replace(/[%_]/g, "")}%`);
     if ($("#tumKategori").value) q = q.eq("category", $("#tumKategori").value);
-    const { data, error } = await q;
+    const [{ data: hepsi, error }] = await Promise.all([q, planIdleriYukle()]);
     if (error) throw error;
-    await planIdleriYukle();
+    if (!oneriSayisi) {   // her ürün kaç gün önerildi (bugünün önerileri listesine girdi)
+      const { data: sec, error: e2 } = await sb.from("weekly_picks").select("product_id").order("pick_date", { ascending: false }).limit(1000);
+      if (e2) throw e2;
+      oneriSayisi = new Map();
+      (sec || []).forEach((r) => oneriSayisi.set(r.product_id, (oneriSayisi.get(r.product_id) || 0) + 1));
+    }
+    const data = $("#tumYeni").checked ? hepsi.filter((p) => !oneriSayisi.has(p.id)) : hepsi;
     if ($("#tumKategori").options.length === 1) {
       const kats = await sb.from("products").select("category").not("category", "is", null).limit(1000);
       [...new Set((kats.data || []).map((r) => r.category))].sort().forEach((k) => $("#tumKategori").add(new Option(k, k)));
     }
-    $("#tumBilgi").textContent = `${data.length} ürün${data.length === 200 ? " (ilk 200)" : ""}`;
-    $("#tumTablo").innerHTML = `<tr><th>Ürün</th><th>Kategori</th><th class="sayi">Puan</th><th class="sayi">Baskı</th><th class="sayi">Maliyet → fiyat</th><th class="sayi">Saatlik</th><th class="sayi">İndirme</th><th></th></tr>` +
+    $("#tumBilgi").textContent = `${data.length} ürün${hepsi.length === KATALOG_SINIR ? ` (ilk ${KATALOG_SINIR})` : ""}`
+      + ($("#tumYeni").checked ? " · hiç önerilmemiş olanlar" : "");
+    $("#tumTablo").innerHTML = `<tr><th></th><th>Ürün</th><th>Kategori</th><th class="sayi">Puan</th><th class="sayi">Önerildi</th><th class="sayi">Baskı</th><th class="sayi">Maliyet → fiyat</th><th class="sayi">Saatlik</th><th class="sayi">İndirme</th><th></th></tr>` +
       data.map((p) => `<tr>
+        <td>${p.image_url ? `<img src="${url(p.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" class="katalogGorsel">` : ""}</td>
         <td><a href="${url(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a>${p.trend_rank ? " 🔥" : ""}</td>
-        <td>${esc(p.category || "-")}</td><td class="sayi">${p.score ?? "-"}</td><td class="sayi">${sure(p.print_time_min)}</td>
+        <td>${esc(p.category || "-")}</td><td class="sayi">${p.score ?? "-"}</td>
+        <td class="sayi">${oneriSayisi.get(p.id) ? `${oneriSayisi.get(p.id)} gün` : '<span class="muted">hiç</span>'}</td><td class="sayi">${sure(p.print_time_min)}</td>
         <td class="sayi">${p.cost_tl == null ? "-" : `${Math.round(p.cost_tl)} → ${Math.round(p.price_tl)}`}</td>
         <td class="sayi">${tl(p.hourly_profit_tl)}</td><td class="sayi">${(p.downloads || 0).toLocaleString("tr-TR")}</td>
         <td><button type="button" class="ikincil" data-plan="${p.id}">${planDugmeYazi(planIdleri.has(p.id))}</button></td></tr>`).join("");
     $("#tumTablo").querySelectorAll("[data-plan]").forEach((b) => b.addEventListener("click", () => planaEkleCikar(Number(b.dataset.plan), b)));
   }
   $("#tumAra").addEventListener("input", () => { clearTimeout(tumZaman); tumZaman = setTimeout(() => tumYukle().catch((e) => alert(e.message)), 400); });
-  ["#tumGun", "#tumSira", "#tumKategori"].forEach((s) => $(s).addEventListener("change", () => tumYukle().catch((e) => alert(e.message))));
+  ["#tumGun", "#tumSira", "#tumKategori", "#tumYeni"].forEach((s) => $(s).addEventListener("change", () => tumYukle().catch((e) => alert(e.message))));
 
   // ------------------------------------------------------------ baskı planı
   try { const s = localStorage.getItem("gunlukSaat"); if (s) $("#gunlukSaat").value = s; } catch (e) { /* tarayıcı depolaması kapalı */ }

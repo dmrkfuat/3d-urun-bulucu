@@ -97,8 +97,11 @@ class MakerWorldKaynak:
         trend_adet: int = 0,
         genel_adet: int = 0,
         genel_detay: int = 0,
+        arama: dict[str, list[str]] | None = None,
     ) -> list[dict]:
-        """`genel_adet` > 0 ise anahtar kelimesiz aramayla (tüm MakerWorld kategorileri) son günlerin en çok
+        """`arama` verilirse kelime araması yalnızca onun terimleriyle yapılır (günün terimleri,
+        config.gunun_kategorileri); trend ve genel modeller yine `kategoriler`in bütün terimleriyle
+        kategoriye yerleştirilir. `genel_adet` > 0 ise anahtar kelimesiz aramayla (tüm MakerWorld kategorileri) son günlerin en çok
         indirilenleri de alınır: bizim kategorilerimizden birine uyanlar o kategoriye girer, uymayanlardan
         en çok indirilen `genel_detay` tanesi MakerWorld'ün kendi kategorisiyle ("Diğer · …") eklenir.
         Bizim kategorilerimiz dışındaki ürünler (bunlar ve kategorisiz trend modelleri) "genel" işaretlenir;
@@ -117,7 +120,7 @@ class MakerWorldKaynak:
         # 2) Kategori kelimeleriyle arama.
         secilen_idler = {str(h["id"]) for _, h in trend_secilen}
         adaylar: dict[str, tuple[str, dict]] = {}
-        for kategori, terimler in kategoriler.items():
+        for kategori, terimler in (arama if arama is not None else kategoriler).items():
             for terim in terimler:
                 for hit in self.ara(terim, arama_adet, gun):
                     if not hit.get("id") or _atlanacak(hit) or str(hit["id"]) in secilen_idler:

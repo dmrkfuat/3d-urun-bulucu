@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -49,6 +49,7 @@ class Depo(Protocol):
     def onceki_anliklar(self, ids: list[int], en_gec: date, en_erken: date) -> dict[int, dict]: ...
     def puanlari_kaydet(self, urunler: list[dict]) -> None: ...
     def secimleri_kaydet(self, gun: date, secimler: list[dict]) -> None: ...
+    def secim_gecmisi(self, gun: date, gun_sayisi: int) -> dict[int, list[str]]: ...
     # tasarımcılar
     def tasarimcilar(self, source_id: str, uids: list[int]) -> dict[int, dict]: ...
     def tasarimcilari_kaydet(self, satirlar: list[dict]) -> None: ...
@@ -239,6 +240,17 @@ class SqliteDepo:
         )
         self.con.commit()
 
+    def secim_gecmisi(self, gun: date, gun_sayisi: int) -> dict[int, list[str]]:
+        """{ürün id: [önerildiği günler]}; `gun`den önceki `gun_sayisi` gün (bugün hariç)."""
+        satirlar = self.con.execute(
+            "select product_id, pick_date from weekly_picks where pick_date < ? and pick_date >= ?",
+            (gun.isoformat(), (gun - timedelta(days=gun_sayisi)).isoformat()),
+        ).fetchall()
+        sonuc: dict[int, list[str]] = {}
+        for r in satirlar:
+            sonuc.setdefault(r["product_id"], []).append(r["pick_date"])
+        return sonuc
+
     # --- tasarımcılar ---
     def tasarimcilar(self, source_id: str, uids: list[int]) -> dict[int, dict]:
         if not uids:
@@ -417,6 +429,19 @@ class SupabaseDepo:
             for s in satirlar:
                 s.pop("instagram_caption")
             self.sb.table("weekly_picks").insert(satirlar).execute()
+
+    def secim_gecmisi(self, gun: date, gun_sayisi: int) -> dict[int, list[str]]:
+        """{ürün id: [önerildiği günler]}; `gun`den önceki `gun_sayisi` gün (bugün hariç)."""
+        yanit = (
+            self.sb.table("weekly_picks").select("product_id,pick_date")
+            .lt("pick_date", gun.isoformat())
+            .gte("pick_date", (gun - timedelta(days=gun_sayisi)).isoformat())
+            .limit(5000).execute()
+        )
+        sonuc: dict[int, list[str]] = {}
+        for r in yanit.data:
+            sonuc.setdefault(r["product_id"], []).append(str(r["pick_date"]))
+        return sonuc
 
     # --- tasarımcılar ---
     def tasarimcilar(self, source_id: str, uids: list[int]) -> dict[int, dict]:
