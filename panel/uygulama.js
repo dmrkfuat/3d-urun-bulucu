@@ -184,6 +184,59 @@
   const lIkon = (ad, boy = 18, sinif = "") => `<span class="material-symbols-outlined text-[${boy}px] ${sinif}">${ad}</span>`;
   const LISANS_ROZET = { ticari_serbest: ["Satılabilir", "text-tertiary"], nc_sadece_icerik: ["NC: satılamaz", "text-secondary"], kontrol_et: ["Lisansı kontrol et", "text-error"] };
 
+  // ------------------------------------------------------------ Shopier: kopyala-yapıştır ürün kartı
+  // Shopier kesintisi yeni satıcı için kaynaklara göre ~%5,99 + 0,49 TL; kesin oran Shopier panelinde görünür.
+  const SHOPIER = { oran: 0.0599, sabit: 0.49 };
+  // Tanınmış marka/karakter adları: lisans "satılabilir" dese bile bunlar şikâyetle kaldırılabilir. Ad üzerinden
+  // kaba bir tarama; yanlış alarm olabilir, karar kullanıcının.
+  const MARKALAR = ["grinch", "gta", "grand theft auto", "pokemon", "pikachu", "charizard", "eevee", "gengar", "snorlax", "bulbasaur",
+    "mario", "luigi", "yoshi", "kirby", "zelda", "nintendo", "playstation", "ps5", "ps4", "xbox", "disney", "mickey", "minnie", "stitch",
+    "frozen", "toy story", "pixar", "marvel", "avengers", "iron man", "spider-man", "spiderman", "deadpool", "groot", "batman", "superman",
+    "joker", "star wars", "darth vader", "stormtrooper", "baby yoda", "grogu", "mandalorian", "lightsaber", "harry potter", "hogwarts",
+    "minecraft", "creeper", "fortnite", "roblox", "among us", "sonic", "pac-man", "pacman", "tetris", "hello kitty", "sanrio", "kuromi",
+    "labubu", "snoopy", "peanuts", "garfield", "simpsons", "rick and morty", "shrek", "minion", "minions", "barbie", "hot wheels", "lego",
+    "transformers", "godzilla", "jurassic", "naruto", "one piece", "dragon ball", "goku", "totoro", "ghibli", "bluey", "peppa", "paw patrol",
+    "squid game", "stranger things", "wednesday", "witcher", "lord of the rings", "gandalf", "alan becker", "ferrari", "porsche", "bmw",
+    "mercedes", "lamborghini", "nike", "adidas", "f1"];
+  const sade = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  const markaBul = (ad) => { const a = ` ${sade(ad).replace(/[^a-z0-9-]+/g, " ")} `; return MARKALAR.filter((m) => a.includes(` ${m} `)); };
+
+  const basHarf = (t) => t.split(" ").filter(Boolean).map((k) => k[0].toLocaleUpperCase("tr-TR") + k.slice(1)).join(" ");
+  // Türkçe ad: pazar aramasındaki Türkçe arama metninden ("yılbaşı ağacı kek tutucu 3d baskı"); yoksa MakerWorld adı sadeleştirilir.
+  function shopierAd(p, o) {
+    const sorgu = o?.results?.[0]?.sorgu;
+    if (sorgu) {
+      // Birden çok arama "·" ile birleşmiş olabilir; ilki yeter. "3d" ve "baskı" sözcükleri sona tek sefer eklenir.
+      const kok = sorgu.split("·")[0].split(/\s+/).filter((k) => k && !["3d", "baskı", "baski", "3d'li"].includes(k.toLocaleLowerCase("tr-TR"))).join(" ");
+      if (kok) return `${basHarf(kok)} - 3D Baskı`;
+    }
+    return String(p.name || "").replace(/\(?\b(no ?ams|no glue|updated|print[- ]in[- ]place)\b\)?/gi, " ")
+      .replace(/\s+/g, " ").replace(/^[\s|•·–-]+|[\s|•·–-]+$/g, "").trim();
+  }
+  // Açıklama: Instagram metninin tanıtım paragrafları (DM çağrısı ve etiketler çıkar) + ürün bilgileri + iade notu.
+  function shopierAciklama(p, metin) {
+    const paragraflar = String(metin || "").split(/\n\s*\n/).map((x) => x.trim())
+      .filter((x) => x && !x.startsWith("#") && !/\bDM\b|direkt mesaj|mesaj atın/i.test(x));
+    const renk = p.color_count > 1 ? `Çok renkli (${p.color_count} renk). Renk tercihinizi sipariş sırasında belirtebilirsiniz.`
+      : "Tek renk. Renk tercihinizi sipariş sırasında belirtebilirsiniz.";
+    return [
+      ...(paragraflar.length ? paragraflar : ["[Kısa bir tanıtım yaz: ne işe yarar, kime hediye edilir?]"]),
+      ["Ürün bilgileri",
+        `• Malzeme: ${p.material || "PLA"}, 3D yazıcıyla üretilir`,
+        "• Ölçü: [ölçüyü yaz] cm",
+        `• Renk: ${renk}`,
+        "• Siparişe özel üretilir, 2-3 iş gününde kargoya verilir.",
+        "• 3D baskı ürünlerde yüzeyde ince katman çizgileri görülebilir; bu bir kusur değil, üretim yönteminin doğal izidir."].join("\n"),
+      "İade: Ürün elinize ulaştıktan sonra 14 gün içinde iade edebilirsiniz. İsim yazılı gibi kişiye özel üretilen ürünlerde cayma hakkı yoktur.",
+    ].join("\n\n");
+  }
+  // Önerilen fiyattan Shopier satış fiyatı: kesinti ve (ücretsiz kargo verilecekse) kargo eklenince elde kalan önerilen fiyat olur.
+  function shopierFiyat(fiyat, kargo) {
+    const satis = Math.ceil((fiyat + SHOPIER.sabit + kargo) / (1 - SHOPIER.oran) / 5) * 5;
+    return { satis, kesinti: satis * SHOPIER.oran + SHOPIER.sabit };
+  }
+  const shopierKargo = () => { try { return Math.max(0, Number(localStorage.getItem("shopierKargo")) || 0); } catch (e) { return 0; } };
+
   const isaretVar = (m) => m && (m.printed || m.video || m.sold_count > 0 || (m.note || "").trim());
 
   function listeFiltreli() {
@@ -241,6 +294,11 @@
       `puan ${r.score}`, p.creator ? `tasarım: ${p.creator}` : ""].filter(Boolean).join(" · ");
     const detay = (sinif, ozet, icerik) => `<details class="${sinif} rounded-lg bg-surface-container-low/60 px-3 py-1.5"><summary class="font-label-md text-label-md py-1">${ozet}</summary>${icerik}</details>`;
     const o = pazar.get(r.product_id);
+    const markalar = markaBul(p.name);
+    const shopierUyari = [
+      markalar.length ? `⚠️ Adında tanınmış marka/karakter var (${markalar.join(", ")}). Lisans izin verse bile hak sahibi şikâyet ederse ilan, hatta mağaza kapanabilir.` : "",
+      lisans ? `⚠️ Lisans: ${lisans[0]}. Shopier'e koymadan önce MakerWorld sayfasından kontrol et.` : "",
+    ].filter(Boolean);
     return `
     <article class="urunKart bg-white rounded-xl shadow-sm flex flex-col overflow-hidden" data-pid="${r.product_id}">
       <div class="relative w-full h-48 bg-surface-container overflow-hidden shrink-0">
@@ -250,6 +308,7 @@
         <div class="absolute top-2 right-2 flex items-center justify-end gap-1.5 flex-wrap">
           ${lisans ? `<span class="px-2 py-0.5 rounded-full bg-white/90 font-label-sm text-label-sm font-bold ${lisans[1]}">${lisans[0]}</span>` : ""}
           ${bayrak ? `<span class="px-2 py-0.5 rounded-full ${bayrak[1]} font-label-sm text-label-sm font-semibold shadow-sm">${esc(bayrak[0])}</span>` : ""}
+          ${markalar.length ? `<span class="px-2 py-0.5 rounded-full bg-white/90 font-label-sm text-label-sm font-bold text-error" title="${esc(`Adında tanınmış marka/karakter var: ${markalar.join(", ")}. Şikâyet gelirse ilan kaldırılabilir.`)}">™ Marka?</span>` : ""}
         </div>
       </div>
       <div class="p-4 flex flex-col gap-3 flex-1">
@@ -284,6 +343,18 @@
               </details>
             </div>
           </details>
+          ${p.price_tl != null ? `<details class="shopierAc rounded-lg bg-surface-container-low/60 px-3 py-1.5"><summary class="font-label-md text-label-md py-1">🛍️ Shopier ürün kartı</summary>
+            <div class="ig shopier">
+              ${shopierUyari.map((u) => `<p class="font-body-sm text-body-sm text-error m-0">${esc(u)}</p>`).join("")}
+              <label>Ürün adı<input type="text" class="shAd" maxlength="120" value="${esc(shopierAd(p, o))}"></label>
+              <div class="satir"><button type="button" class="ikincil shKopyala" data-hedef="shAd">Adı kopyala</button></div>
+              <label>Kargo ücretini fiyata kat (ücretsiz kargo vereceksen; tüm ürünlerde aynı)<input type="number" class="shKargo" min="0" step="5" inputmode="numeric" placeholder="0 = kargo alıcıdan"></label>
+              <p class="shFiyat font-body-sm text-body-sm m-0"></p>
+              <label>Açıklama<textarea class="shAciklama" rows="12">${esc(shopierAciklama(p, r.instagram_caption))}</textarea></label>
+              <div class="satir"><button type="button" class="ikincil shKopyala" data-hedef="shAciklama">Açıklamayı kopyala</button><span class="kaydedildi shDurum" role="status"></span></div>
+              <p class="muted m-0">Açıklamadaki [ölçüyü yaz] yerine bastığın ürünün ölçüsünü yaz. Fotoğraf olarak kendi baskının fotoğraflarını kullan; MakerWorld görselleri tasarımcınındır.</p>
+            </div>
+          </details>` : ""}
           <details class="ayrintiAc rounded-lg bg-surface-container-low/60 px-3 py-1.5"><summary class="font-label-md text-label-md py-1">Ayrıntılar ve işaretler</summary>
             <div class="flex flex-col gap-2 pb-2">
               <p class="font-body-sm text-body-sm text-on-surface-variant">${esc(r.reason)}</p>
@@ -351,6 +422,26 @@
       if (bolum.open) bolum.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }));
     igBagla(kart, pid);
+    shopierBagla(kart, pid);
+  }
+
+  function shopierBagla(kart, pid) {
+    const bolum = kart.querySelector(".shopierAc");
+    if (!bolum) return;
+    const p = secimler.find((r) => r.product_id === pid)?.products;
+    const kargoAlan = bolum.querySelector(".shKargo"), durum = bolum.querySelector(".shDurum");
+    const hesapla = () => {
+      const kargo = Math.max(0, Number(kargoAlan.value) || 0);
+      const { satis, kesinti } = shopierFiyat(p.price_tl, kargo);
+      bolum.querySelector(".shFiyat").innerHTML = `Shopier'e yazılacak fiyat: <b>${tl(satis)}</b><br><span class="muted">Önerilen fiyat ${tl(p.price_tl)} + Shopier kesintisi ~${tl(kesinti)} (%${(SHOPIER.oran * 100).toLocaleString("tr-TR")} + ${SHOPIER.sabit.toLocaleString("tr-TR")} TL; kesin oran Shopier panelinde)${kargo ? ` + kargo ${tl(kargo)}` : ", kargo alıcıdan"}. Elinde kalan ≈ ${tl(satis - kesinti - kargo)}.</span>`;
+    };
+    bolum.addEventListener("toggle", () => { if (bolum.open) { const k = shopierKargo(); kargoAlan.value = k || ""; hesapla(); } });
+    kargoAlan.addEventListener("input", () => { try { localStorage.setItem("shopierKargo", String(Math.max(0, Number(kargoAlan.value) || 0))); } catch (e) { /* yok say */ } hesapla(); });
+    bolum.querySelectorAll(".shKopyala").forEach((b) => b.addEventListener("click", async () => {
+      const alan = bolum.querySelector(`.${b.dataset.hedef}`);
+      try { await navigator.clipboard.writeText(alan.value); durum.textContent = "Kopyalandı ✓"; }
+      catch (e) { alan.select(); durum.textContent = "Seçildi; kopyalamak için Ctrl+C"; }
+    }));
   }
 
   $("#listeAra").addEventListener("input", kartlariCiz);
