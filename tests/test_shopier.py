@@ -54,6 +54,65 @@ def test_gorsel_adresleri_desteklenen_bicimler_tekrarsiz_ve_sinirli():
     assert shopier.gorsel_adresleri({"coverUrl": "https://mw/x.webp"}) == []
 
 
+MW = "https://makerworld.bblmw.com/makerworld/model/X/design/"
+MB = 1024 * 1024
+
+
+def test_kucuk_gorsel_bicimi_korur_ve_yalnizca_makerworld_adresini_kucultur():
+    assert shopier.kucuk_gorsel(MW + "a.png") == MW + "a.png?x-oss-process=image/resize,w_2000/format,png"
+    assert shopier.kucuk_gorsel(MW + "a.JPG", 1200) == MW + "a.JPG?x-oss-process=image/resize,w_1200/format,jpeg"
+    assert shopier.kucuk_gorsel(MW + "a.jpeg").endswith("/format,jpeg")
+    assert shopier.kucuk_gorsel(MW + "a.bmp") is None                       # biçimi korunamaz
+    assert shopier.kucuk_gorsel(MW + "a.png?x=1") is None                   # zaten parametreli
+    assert shopier.kucuk_gorsel("https://baska.site/a.png") is None
+
+
+def test_gorsel_boyutu_head_ile_okur_okuyamazsa_none():
+    def isleyici(istek: httpx.Request) -> httpx.Response:
+        assert istek.method == "HEAD"
+        if istek.url.path.endswith("yok.png"):
+            return httpx.Response(404)
+        if istek.url.path.endswith("kopuk.png"):
+            raise httpx.ConnectError("kopuk")
+        return httpx.Response(200, headers={"content-length": "17335717"})
+
+    client = httpx.Client(transport=httpx.MockTransport(isleyici))
+    assert shopier.gorsel_boyutu(MW + "a.png", client) == 17335717
+    assert shopier.gorsel_boyutu(MW + "yok.png", client) is None
+    assert shopier.gorsel_boyutu(MW + "kopuk.png", client) is None
+
+
+def test_buyukleri_kucult_buyugu_degistirir_kucultulemeyeni_atlar():
+    boyutlar = {MW + "kucuk.png": 3 * MB, MW + "buyuk.png": 17 * MB, MW + "bilinmez.png": None,
+                MW + "buyuk.png?x-oss-process=image/resize,w_2000/format,png": 3 * MB,
+                "https://baska.site/dev.png": 20 * MB, MW + "dev.bmp": 30 * MB,
+                MW + "inatci.png": 40 * MB, MW + "inatci.png?x-oss-process=image/resize,w_2000/format,png": 13 * MB}
+    girdi = [MW + "kucuk.png", MW + "buyuk.png", MW + "bilinmez.png", "https://baska.site/dev.png", MW + "dev.bmp",
+             MW + "inatci.png"]
+    assert shopier.buyukleri_kucult(girdi, boyutlar.get) == [
+        MW + "kucuk.png", MW + "buyuk.png?x-oss-process=image/resize,w_2000/format,png", MW + "bilinmez.png"]
+    # Hepsi atlanacaksa liste olduğu gibi kalır: nedeni Shopier'in yanıtı söyler.
+    assert shopier.buyukleri_kucult(["https://baska.site/dev.png"], boyutlar.get) == ["https://baska.site/dev.png"]
+
+
+def test_isle_buyuk_gorseli_kucultulmus_adresiyle_gonderir():
+    govdeler = []
+
+    def isleyici(istek: httpx.Request) -> httpx.Response:
+        if istek.url.path.endswith("/categories"):
+            return httpx.Response(200, json=[{"id": "K9", "title": "fidget ve oyuncak"}])
+        govdeler.append(json.loads(istek.content))
+        return httpx.Response(200, json={"id": 555, "url": "https://www.shopier.com/555"})
+
+    tasarim = {"coverUrl": MW + "kapak.png", "designExtension": {"design_pictures": [{"url": MW + "dev.png"}]}}
+    depo = SahteDepo([_kayit()], urunler={7: {"id": 7, "external_id": "111", "image_url": None}})
+    shopier.isle(depo, _istemci(isleyici), lambda dis_id: tasarim,
+                 boyut_getir=lambda u: 17 * MB if u == MW + "dev.png" else 2 * MB)
+    assert [m["url"] for m in govdeler[0]["media"]] == [
+        MW + "kapak.png", MW + "dev.png?x-oss-process=image/resize,w_2000/format,png"]
+    assert depo.kayitlar[1]["status"] == "yuklendi"
+
+
 def test_urun_govdesi_alanlari():
     g = shopier.urun_govdesi(_kayit(price_tl="270.00", shipping_payer="sellerPays"), ["u1", "u2"], "K1")
     assert g["title"] == "Tespih Böceği Fidget" and g["type"] == "physical"

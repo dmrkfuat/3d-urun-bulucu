@@ -271,6 +271,10 @@ SHOPIER_MAGAZA = "https://www.shopier.com/nozzlelabb"
 SHOPIER_API = "https://api.shopier.com/v1"
 SHOPIER_CALISMA_BASINA_EN_FAZLA = 5   # bir çalışmada en fazla kaç ürün yüklenir
 SHOPIER_GORSEL_EN_FAZLA = 5           # Shopier sınırı
+# Bundan büyük görsel küçültülmüş adresiyle gönderilir (shopier.buyukleri_kucult). Shopier'in kesin sınırı
+# belgelenmemiş: 2026-12-09'da 12,4 MB'lık PNG kabul edildi, 17,3 MB'lık "invalid media url" ile reddedildi.
+SHOPIER_GORSEL_EN_BUYUK_MB = 12
+SHOPIER_GORSEL_GENISLIK = 2000        # küçültülen görselin piksel genişliği (4000 px'lik 17 MB PNG ~3 MB olur)
 SHOPIER_STOK = 10                     # siparişe özel üretim: stok yalnızca "satışta" görünsün diye
 SHOPIER_KARGOYA_TESLIM_GUN = 3        # Shopier 1-3 gün kabul eder
 SHOPIER_NOT_BASLIGI = "Renk tercihiniz"   # siparişte müşteriye çıkan not alanının başlığı

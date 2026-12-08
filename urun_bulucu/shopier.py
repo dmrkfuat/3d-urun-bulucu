@@ -20,12 +20,17 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Protocol
+from urllib.parse import urlsplit
 
 import httpx
 
 from . import bildirim, config
 
 GORSEL_UZANTI = (".jpg", ".jpeg", ".png", ".bmp")   # Shopier'in kabul ettiği biçimler
+GORSEL_SUNUCUSU = "makerworld.bblmw.com"            # küçültme parametresini destekleyen sunucu (Aliyun OSS)
+# Küçültülen görsel aynı biçimde kalsın diye biçim açıkça istenir: biçim yazılmazsa ya da "jpg" yazılırsa
+# sunucu Shopier'in kabul etmediği WebP döndürür (2026-12-09'da denendi).
+KUCUK_BICIM = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg"}
 
 
 class ShopierHatasi(RuntimeError):
@@ -82,6 +87,50 @@ def gorsel_adresleri(tasarim: dict | None, yedek: str | None = None, en_fazla: i
         if u and u not in sonuc and u.lower().split("?")[0].endswith(GORSEL_UZANTI):
             sonuc.append(u)
     return sonuc[:en_fazla]
+
+
+def kucuk_gorsel(url: str, genislik: int | None = None) -> str | None:
+    """Görselin küçültülmüş hâlinin adresi (en çok `genislik` piksel genişlik, aynı biçim); küçültülemiyorsa None.
+
+    Yalnızca MakerWorld görsel sunucusundaki PNG ve JPG adresleri küçültülebilir. Görsel zaten daha darsa
+    sunucu büyütmez, olduğu gibi verir."""
+    genislik = config.SHOPIER_GORSEL_GENISLIK if genislik is None else genislik
+    parca = urlsplit(url)
+    bicim = next((b for uzanti, b in KUCUK_BICIM.items() if parca.path.lower().endswith(uzanti)), None)
+    if parca.hostname != GORSEL_SUNUCUSU or parca.query or not bicim:
+        return None
+    return f"{url}?x-oss-process=image/resize,w_{genislik}/format,{bicim}"
+
+
+def gorsel_boyutu(url: str, client: httpx.Client | None = None) -> int | None:
+    """Görselin bayt cinsinden boyutu (indirmeden, HEAD isteğiyle); öğrenilemezse None."""
+    try:
+        yanit = (client or httpx).head(url, timeout=30, follow_redirects=True)
+        return int(yanit.headers["content-length"]) if yanit.status_code == 200 else None
+    except (httpx.HTTPError, KeyError, ValueError):
+        return None
+
+
+def buyukleri_kucult(gorseller: list[str], boyut_getir: Callable[[str], int | None]) -> list[str]:
+    """SHOPIER_GORSEL_EN_BUYUK_MB'tan büyük görsellerin yerine küçültülmüş adreslerini koyar.
+
+    Shopier çok büyük bir görsel yüzünden ürünün tamamını reddeder ("invalid media url"). Küçültülemeyen
+    (başka sunucu, BMP) ya da küçültülmüşü de sınırı aşan görsel atlanır; boyutu öğrenilemeyen görsele
+    dokunulmaz. Hepsi atlanacaksa liste olduğu gibi döner: asıl nedeni Shopier'in yanıtı söylesin."""
+    sinir = config.SHOPIER_GORSEL_EN_BUYUK_MB * 1024 * 1024
+    sonuc: list[str] = []
+    for u in gorseller:
+        boyut = boyut_getir(u)
+        if boyut is None or boyut <= sinir:
+            sonuc.append(u)
+            continue
+        kucuk = kucuk_gorsel(u)
+        kucuk_boyut = boyut_getir(kucuk) if kucuk else None
+        if kucuk and kucuk_boyut and kucuk_boyut <= sinir:
+            sonuc.append(kucuk)
+        else:
+            print(f"UYARI: görsel çok büyük ({boyut / 1024 / 1024:.0f} MB) ve küçültülemedi, atlandı: {u}")
+    return sonuc or list(gorseller)
 
 
 def urun_govdesi(kayit: dict, gorseller: list[str], kategori_id: str | None = None) -> dict:
@@ -165,8 +214,9 @@ def _kategori_id(shopier: ShopierIstemci, ad: str | None, onbellek: dict[str, st
 
 
 def isle(depo: ShopierDepo, shopier: ShopierIstemci, tasarim_getir: Callable[[str], dict],
-         limit: int | None = None) -> list[str]:
-    """Sıradaki ürünleri yükler; Telegram'a gidecek bildirim metinlerini döndürür."""
+         limit: int | None = None, boyut_getir: Callable[[str], int | None] | None = None) -> list[str]:
+    """Sıradaki ürünleri yükler; Telegram'a gidecek bildirim metinlerini döndürür. `boyut_getir` verilirse
+    (gorsel_boyutu) çok büyük görseller küçültülmüş adresleriyle gönderilir."""
     limit = config.SHOPIER_CALISMA_BASINA_EN_FAZLA if limit is None else limit
     bildirimler: list[str] = []
     kategoriler: dict[str, str] = {}
@@ -191,6 +241,8 @@ def isle(depo: ShopierDepo, shopier: ShopierIstemci, tasarim_getir: Callable[[st
             gorseller = gorsel_adresleri(tasarim, yedek=urun.get("image_url"))
             if not gorseller:
                 raise ShopierHatasi("yüklenebilecek görsel bulunamadı (jpg, png ya da bmp gerekir)")
+            if boyut_getir:
+                gorseller = buyukleri_kucult(gorseller, boyut_getir)
             govde = urun_govdesi(kayit, gorseller, _kategori_id(shopier, kayit.get("category"), kategoriler))
             sonuc = shopier.urun_olustur(govde)
         except ShopierHatasi as e:
@@ -221,7 +273,8 @@ def calistir() -> int:
 
     depo = SupabaseShopierDepo(ayarlar.supabase_url, ayarlar.supabase_key)
     try:
-        bildirimler = isle(depo, ShopierIstemci(ayarlar.shopier_pat), MakerWorldKaynak().detay)
+        bildirimler = isle(depo, ShopierIstemci(ayarlar.shopier_pat), MakerWorldKaynak().detay,
+                           boyut_getir=gorsel_boyutu)
     except Exception as e:  # noqa: BLE001 — çoğunlukla SQL güncellemesi çalıştırılmamıştır
         if "shopier_urunler" in str(e) and "PGRST205" in str(e):
             # Tablo henüz kurulmamış: sıra da olamaz. Aynı iş akışındaki Instagram adımını başarısız göstermesin.
