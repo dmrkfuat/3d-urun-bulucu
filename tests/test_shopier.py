@@ -69,9 +69,11 @@ def test_kucuk_gorsel_bicimi_korur_ve_yalnizca_makerworld_adresini_kucultur():
 
 def test_gorsel_boyutu_head_ile_okur_okuyamazsa_none():
     def isleyici(istek: httpx.Request) -> httpx.Response:
-        assert istek.method == "HEAD"
+        assert istek.method == "HEAD" and istek.url.host == "makerworld.bblmw.com" and istek.url.scheme == "https"
         if istek.url.path.endswith("yok.png"):
             return httpx.Response(404)
+        if istek.url.path.endswith("yonlenen.png"):
+            return httpx.Response(302, headers={"location": "http://169.254.169.254/x.png", "content-length": "5"})
         if istek.url.path.endswith("kopuk.png"):
             raise httpx.ConnectError("kopuk")
         return httpx.Response(200, headers={"content-length": "17335717"})
@@ -80,6 +82,11 @@ def test_gorsel_boyutu_head_ile_okur_okuyamazsa_none():
     assert shopier.gorsel_boyutu(MW + "a.png", client) == 17335717
     assert shopier.gorsel_boyutu(MW + "yok.png", client) is None
     assert shopier.gorsel_boyutu(MW + "kopuk.png", client) is None
+    assert shopier.gorsel_boyutu(MW + "yonlenen.png", client) is None            # yönlendirme izlenmez
+    # Başka sunucuya ya da http ile hiç istek atılmaz (isleyici çağrılsa assert düşerdi).
+    assert shopier.gorsel_boyutu("https://baska.site/a.png", client) is None
+    assert shopier.gorsel_boyutu("http://makerworld.bblmw.com/a.png", client) is None
+    assert shopier.gorsel_boyutu("https://makerworld.bblmw.com.kotu.site/a.png", client) is None
 
 
 def test_buyukleri_kucult_buyugu_degistirir_kucultulemeyeni_atlar():

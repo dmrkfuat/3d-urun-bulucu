@@ -103,9 +103,15 @@ def kucuk_gorsel(url: str, genislik: int | None = None) -> str | None:
 
 
 def gorsel_boyutu(url: str, client: httpx.Client | None = None) -> int | None:
-    """Görselin bayt cinsinden boyutu (indirmeden, HEAD isteğiyle); öğrenilemezse None."""
+    """Görselin bayt cinsinden boyutu (indirmeden, HEAD isteğiyle); öğrenilemezse None.
+
+    Adres dış veridir (MakerWorld yanıtı, veritabanındaki kapak): yalnızca MakerWorld görsel sunucusuna,
+    https ile ve yönlendirme izlenmeden sorulur; başka adrese istek atılmaz."""
+    parca = urlsplit(url)
+    if parca.scheme != "https" or parca.hostname != GORSEL_SUNUCUSU:
+        return None
     try:
-        yanit = (client or httpx).head(url, timeout=30, follow_redirects=True)
+        yanit = (client or httpx).head(url, timeout=30, follow_redirects=False)
         return int(yanit.headers["content-length"]) if yanit.status_code == 200 else None
     except (httpx.HTTPError, KeyError, ValueError):
         return None
@@ -115,8 +121,8 @@ def buyukleri_kucult(gorseller: list[str], boyut_getir: Callable[[str], int | No
     """SHOPIER_GORSEL_EN_BUYUK_MB'tan büyük görsellerin yerine küçültülmüş adreslerini koyar.
 
     Shopier çok büyük bir görsel yüzünden ürünün tamamını reddeder ("invalid media url"). Küçültülemeyen
-    (başka sunucu, BMP) ya da küçültülmüşü de sınırı aşan görsel atlanır; boyutu öğrenilemeyen görsele
-    dokunulmaz. Hepsi atlanacaksa liste olduğu gibi döner: asıl nedeni Shopier'in yanıtı söylesin."""
+    (BMP) ya da küçültülmüşü de sınırı aşan görsel atlanır; boyutu öğrenilemeyen görsele (gorsel_boyutu
+    başka sunucudaki adrese sormaz) dokunulmaz. Hepsi atlanacaksa liste olduğu gibi döner: asıl nedeni Shopier'in yanıtı söylesin."""
     sinir = config.SHOPIER_GORSEL_EN_BUYUK_MB * 1024 * 1024
     sonuc: list[str] = []
     for u in gorseller:
