@@ -261,9 +261,8 @@ INSTAGRAM_KANCA_SN = 2.5            # kanca yazısı videonun ilk kaç saniyesin
 INSTAGRAM_SON_KART_SN = 2.5         # sona eklenen sipariş kartının süresi (0: eklenmez)
 # Shopier mağazası; adresi Instagram profilindeki linkte durur (açıklamadaki bağlantı tıklanmaz). Doluysa
 # açıklamalar ve video sonundaki kart siparişi profildeki linke yönlendirir, DM yalnızca soru için anılır.
-# Boş bırakılırsa eskisi gibi "sipariş için DM" denir. Mağazada ürün olunca açılacak:
-# SHOPIER_MAGAZA = "https://www.shopier.com/nozzlelabb"
-SHOPIER_MAGAZA = ""
+# Boş bırakılırsa eskisi gibi "sipariş için DM" denir. Link 2026-12-08'de profile eklendi.
+SHOPIER_MAGAZA = "https://www.shopier.com/nozzlelabb"
 # Panelden sıraya alınan ürünler resmi Shopier API'siyle yüklenir (urun_bulucu/shopier.py; SHOPIER_PAT gerekir).
 SHOPIER_API = "https://api.shopier.com/v1"
 SHOPIER_CALISMA_BASINA_EN_FAZLA = 5   # bir çalışmada en fazla kaç ürün yüklenir
@@ -272,7 +271,8 @@ SHOPIER_STOK = 10                     # siparişe özel üretim: stok yalnızca 
 SHOPIER_KARGOYA_TESLIM_GUN = 3        # Shopier 1-3 gün kabul eder
 SHOPIER_NOT_BASLIGI = "Renk tercihiniz"   # siparişte müşteriye çıkan not alanının başlığı
 # Açıklamadaki satır sonları Shopier'e böyle gönderilir. Shopier düz satır sonunu sayfada göstermiyor
-# (metin tek paragraf oluyor); "<br>" işe yarıyorsa burada değiştirilir (henüz denenmedi).
+# (metin tek paragraf oluyor). "<br>" denendi (2026-12-08): Shopier etiketleri siliyor ve cümleler
+# boşluksuz yapışıyor; bu yüzden düz satır sonu kalmalı.
 SHOPIER_SATIR_SONU = "\n"
 SHOPIER_TAKILMA_DK = 30               # bu kadar süredir 'isleniyor' kalan kayıt yarım kalmış sayılır
 INSTAGRAM_SON_KART = (("LİNK PROFİLDE", "Sipariş için tıklayın", "İstediğiniz renkte basılır") if SHOPIER_MAGAZA
