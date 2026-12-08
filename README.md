@@ -198,7 +198,7 @@ Yalnızca **resmi Instagram API'si** kullanılır (şifreyle giriş, bot veya ta
 **Ne yapar?**
 - Her gün ilk 10 ürünün her biri için Türkçe gönderi açıklaması yazılır. `ANTHROPIC_API_KEY` varsa
   metni Claude yazar (ürün bilgisi + kapak görseliyle tek istek, günde ~0,15 $): kısa bir kanca (ilk
-  satır; videoda da yazı olarak çıkar), ürünü anlatan doğal bir gövde, "DM ile sipariş" çağrısı ve
+  satır; videoda da yazı olarak çıkar), ürünü anlatan doğal bir gövde, "profildeki linkten sipariş" çağrısı (`SHOPIER_MAGAZA` boşsa "DM ile sipariş") ve
   çoğu Türkçe 8-12 etiket (kodla denetlenir: marka/yazıcı, tasarımcı, sayılı etiketler atılır).
   Anahtar yoksa veya hata olursa şablon metin kullanılır (etiketler MakerWorld'den, Türkçeye
   çevrilerek). İkisinde de tasarımcı adı, baskı süresi, yazıcı adı ve fiyat yazmaz. İlk 3'ün açıklaması Telegram'a
@@ -212,7 +212,8 @@ Yalnızca **resmi Instagram API'si** kullanılır (şifreyle giriş, bot veya ta
 - Otomatik video düzenleme (ffmpeg, ücretsiz; panelde "Videoyu otomatik düzenle" kutusu, varsayılan
   açık): video dikey 1080×1920'ye getirilir (yatay/kare videoda boşluk videonun bulanık hâliyle dolar),
   ilk 2,5 saniyede açıklamanın ilk satırı büyük harflerle üstte yazar, sona 2,5 saniyelik
-  "SİPARİŞ İÇİN DM AT" kartı eklenir (son kare donar ve kararır). Emojiler videoya yazılmaz.
+  "LİNK PROFİLDE" kartı eklenir (son kare donar ve kararır; `SHOPIER_MAGAZA` boşsa kart
+  "SİPARİŞ İÇİN DM" yazar). Emojiler videoya yazılmaz.
   Düzenleme başarısız olursa video olduğu gibi paylaşılır ve Telegram'a not düşülür. Ayarlar:
   `config.py` → `INSTAGRAM_VIDEO_DUZENLE`, `INSTAGRAM_KANCA_SN`, `INSTAGRAM_SON_KART…`. Yerelde
   denemek için ffmpeg PATH'te olmalı veya `.env` → `FFMPEG_YOLU=` ile gösterilmeli.
@@ -442,7 +443,7 @@ urun_bulucu/
   ozet.py                 ← özet (rapor)
   bildirim.py             ← Telegram
   instagram.py            ← Instagram açıklaması + zamanlanmış Reels paylaşımı
-  video_duzenle.py        ← Reels öncesi video düzenleme (ffmpeg: 9:16, kanca yazısı, DM kartı)
+  video_duzenle.py        ← Reels öncesi video düzenleme (ffmpeg: 9:16, kanca yazısı, sipariş kartı)
   db.py                   ← Supabase / SQLite
 tests/                    ← otomatik testler
 ```
