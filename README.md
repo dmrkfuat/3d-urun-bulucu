@@ -390,6 +390,8 @@ Gram ve süre modelin P1S profilinden gelir. Varsayılanlar `config.py`'de: 800 
 **Piyasaya göre fiyat:** ürün e-ticarette aranmışsa ve en az 3 fiyatlı **aynı ürün** bulunduysa
 önerilen fiyat `ortanca × 0,9` olur (rekabetçi), ama maliyetin 1,5 katının altına inmez
 (`PIYASA_FIYAT_ORANI`, `PIYASA_EN_AZ_KAR_CARPANI`). Raporda maliyete göre fiyat da yazılır.
+Aynı ürün Türkiye'de satılmıyorsa fiyat maliyetten (gram ve süre) hesaplanır; aynı kategorideki farklı
+ürünlerin fiyatları yalnızca bilgi olarak gösterilir, fiyata katılmaz.
 Ayarlar (`kategoriler`, `kısa baskı süresi`, özet adedi) `urun_bulucu/config.py` dosyasındadır.
 
 ### Lisans işaretleri

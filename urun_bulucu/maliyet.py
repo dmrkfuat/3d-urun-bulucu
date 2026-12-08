@@ -5,9 +5,10 @@ fiyatlar config.py'deki ayarlardan. Etsy/kargo ücretleri ve işçilik dahil de�
 
 Önerilen fiyat önce maliyetten (maliyet × kademeli çarpan, FIYAT_KADEMELERI) hesaplanır. Aynı ürünün
 Türkiye'deki satış fiyatları biliniyorsa (e-ticaret araması) piyasaya göre fiyat kullanılır: ortancanın
-biraz altı, ama maliyetin en az PIYASA_EN_AZ_KAR_CARPANI katı. Aynı ürünün yeterli fiyatı yoksa aynı tipteki benzer
-ürünlerin fiyatlarına bakılır (benzer_fiyati): maliyete göre fiyat benzerlerin ucuz çeyreği ile ortancası
-arasında değilse o aralığa çekilir.
+biraz altı, ama maliyetin en az PIYASA_EN_AZ_KAR_CARPANI katı. Aynı ürün Türkiye'de satılmıyorsa (ya da
+yeterli fiyatı yoksa) fiyat maliyetten, yani gram ve baskı süresinden hesaplanır; aynı tipteki farklı
+ürünlerin fiyatları fiyata katılmaz (kullanıcı kararı, 2026-12-09: 38 dakikada basılan 21 gramlık fidget
+çok parçalı setlerin fiyatına göre 65 yerine 290 TL çıkıyordu).
 """
 from __future__ import annotations
 
@@ -66,24 +67,13 @@ def piyasa_fiyati(maliyet: float, medyan: float) -> int:
                _yuvarla(maliyet * config.PIYASA_EN_AZ_KAR_CARPANI), config.EN_DUSUK_FIYAT_TL)
 
 
-def benzer_fiyati(maliyet_fiyati: float, maliyet: float, ceyrek: float, medyan: float) -> int | None:
-    """Benzer ürünlerin fiyatlarına göre öneri; maliyete göre fiyat zaten ucuz çeyrek ile ortanca
-    arasındaysa None (değişmez). Benzerler boyutça farklı olabildiği için temkinli: yukarı çıkarken ucuz
-    çeyreğe, aşağı inerken ortancaya bakılır."""
-    taban = max(_yuvarla(maliyet * config.PIYASA_EN_AZ_KAR_CARPANI), config.EN_DUSUK_FIYAT_TL)
-    alt = max(_yuvarla(ceyrek * config.PIYASA_FIYAT_ORANI), taban)
-    ust = max(_yuvarla(medyan * config.PIYASA_FIYAT_ORANI), taban)
-    yeni = alt if alt > maliyet_fiyati else ust if ust < maliyet_fiyati else None
-    return None if yeni == maliyet_fiyati else yeni
-
-
 def piyasaya_uygula(urunler: list[dict], kayitlar: dict[int, dict]) -> list[dict]:
     """Piyasa verisi olan ürünlerde önerilen fiyatı ve saatlik kazancı piyasaya göre günceller; ürüne
-    'piyasa' ve 'maliyet_fiyati' ekler. Güncellenenleri döndürür. Aynı ürünün en az PIYASA_EN_AZ_FIYATLI
-    fiyatı varsa onların ortancası, yoksa en az PIYASA_EN_AZ_BENZER benzer ürün fiyatı (benzer_fiyati;
-    'piyasa' kaydında "benzer": True) kullanılır. Daha önce piyasaya göre fiyatlanmış bir ürünün kaydı
-    artık fiyat vermiyorsa (aynı çalışmada yeniden arandı, fiyatlı ilan azaldı) maliyete göre fiyata döner:
-    fiyat, silinmiş bir kayda dayanmasın."""
+    'piyasa' ve 'maliyet_fiyati' ekler. Güncellenenleri döndürür. Yalnızca AYNI ürünün en az
+    PIYASA_EN_AZ_FIYATLI fiyatı varsa onların ortancası kullanılır; aynı ürün yoksa fiyat maliyetten
+    (gram ve süre) kalır, benzer ürünlerin fiyatına bakılmaz. Daha önce piyasaya göre fiyatlanmış bir ürünün
+    kaydı artık fiyat vermiyorsa (aynı çalışmada yeniden arandı, fiyatlı ilan azaldı) maliyete göre fiyata
+    döner: fiyat, silinmiş bir kayda dayanmasın."""
     guncellenen = []
     for u in urunler:
         o = kayitlar.get(u.get("id"))
@@ -97,14 +87,6 @@ def piyasaya_uygula(urunler: list[dict], kayitlar: dict[int, dict]) -> list[dict
             medyan = statistics.median(fiyatlar)
             yeni = piyasa_fiyati(u["cost_tl"], medyan)
             bilgi = {"medyan": round(medyan), "fiyatli": len(fiyatlar), "satis_sonucu": int(o.get("found_count") or 0)}
-        elif maliyet_fiyati:
-            fiyatlar = pazar.benzer_fiyat_kumesi(sonuclar)
-            if len(fiyatlar) >= config.PIYASA_EN_AZ_BENZER:
-                medyan = statistics.median(fiyatlar)
-                ceyrek = statistics.quantiles(fiyatlar, n=4, method="inclusive")[0]
-                yeni = benzer_fiyati(maliyet_fiyati, u["cost_tl"], ceyrek, medyan)
-                bilgi = {"medyan": round(medyan), "ceyrek": round(ceyrek), "fiyatli": len(fiyatlar),
-                         "satis_sonucu": int(o.get("found_count") or 0), "benzer": True}
         if yeni is None:
             if not u.get("piyasa"):
                 continue
@@ -127,10 +109,7 @@ def yazi(urun: dict) -> str:
     piyasa = urun.get("piyasa") or d.get("piyasa_bilgisi")
     maliyet_fiyati = urun.get("maliyet_fiyati") or d.get("maliyet_fiyati")
     fiyat = f"önerilen fiyat ~{urun['price_tl']} TL"
-    if piyasa and piyasa.get("benzer"):
-        fiyat += (f" (Türkiye'deki {piyasa['fiyatli']} benzer ürüne göre: ucuz çeyrek {piyasa['ceyrek']} TL, "
-                  f"ortanca {piyasa['medyan']} TL; maliyete göre {maliyet_fiyati} TL olurdu)")
-    elif piyasa:
+    if piyasa and not piyasa.get("benzer"):   # "benzer": 2026-12-09'dan önceki kayıtlarda kalmış olabilir
         fiyat += (f" (Türkiye'deki {piyasa['fiyatli']} aynı ürünün ortancası {piyasa['medyan']} TL'ye göre; "
                   f"maliyete göre {maliyet_fiyati} TL olurdu)")
     tabla = ""

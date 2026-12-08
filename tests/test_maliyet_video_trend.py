@@ -161,56 +161,49 @@ def _pazar_kaydi(fiyatlar, satis=None, birebir=True):
             "results": [{"site": "Trendyol", "price": f, "kaynak": "metin", "birebir": birebir} for f in fiyatlar]}
 
 
-def test_benzer_urun_fiyatlari_da_fiyata_katilir():
-    """30 Kasım 2026: aynı ürünün fiyatı çoğu üründe bulunmuyor; benzer ürünlerin fiyatı da kullanılır."""
+def test_benzer_urun_fiyatlari_fiyata_katilmaz():
+    """9 Aralık 2026 (kullanıcı kararı): aynı ürün Türkiye'de satılmıyorsa fiyat maliyetten (gram ve süre)
+    kalır; aynı tipteki farklı ürünlerin fiyatı katılmaz. 38 dakikada basılan 21 gramlık fidget, çok parçalı
+    setlerin fiyatına göre 65 yerine 290 TL çıkıyordu."""
     def u(fiyat, maliyet_tl=20.0):
         return urun(1, "Roly Poly", 10, 100, print_time_min=60, weight_g=20, cost_tl=maliyet_tl, price_tl=fiyat,
                     hourly_profit_tl=1.0)
 
     benzer = _pazar_kaydi([145, 149, 227, 289, 336, 339, 369, 369, 569, 599, 5200], birebir=False)
-    # maliyete göre fiyat benzerlerin ucuz çeyreğinin altında: çeyreğe çıkar (242,5 × 0,9 = 218 → 220)
+    # maliyete göre fiyat benzerlerin çok altında da olsa değişmez
     a = u(65)
-    assert maliyet.piyasaya_uygula([a], {1: benzer}) == [a]
-    assert a["price_tl"] == 220 and a["maliyet_fiyati"] == 65 and a["hourly_profit_tl"] == 200.0
-    assert a["piyasa"] == {"medyan": 338, "ceyrek": 242, "fiyatli": 10, "satis_sonucu": 11, "benzer": True}
-    assert "10 benzer ürüne göre: ucuz çeyrek 242 TL, ortanca 338 TL; maliyete göre 65 TL olurdu" in maliyet.yazi(a)
-    maliyet.piyasaya_uygula([a], {1: benzer})                            # iki kez uygulanınca aynı kalır
-    assert a["price_tl"] == 220 and a["maliyet_fiyati"] == 65
-    assert puanlama.piyasa_bonusu(a) == (0, None)                        # bonus yalnızca aynı ürün fiyatından
-    assert puanlama.fiyat_ayrintisi(a)["fiyat_kaynagi"] == "benzer"
-    # çeyrek ile ortanca arasında: değişmez
-    b = u(280)
-    assert maliyet.piyasaya_uygula([b], {1: benzer}) == [] and b["price_tl"] == 280 and "piyasa" not in b
-    # ortancanın üstünde: ortancaya iner (338 × 0,9 = 304 → 305), ama maliyetin 1,5 katının altına inmez
-    c, d = u(600, 150.0), u(900, 300.0)
-    maliyet.piyasaya_uygula([c], {1: benzer}), maliyet.piyasaya_uygula([d], {1: benzer})
-    assert c["price_tl"] == 305 and d["price_tl"] == 450
-    # az sayıda benzer fiyat (5'ten az), ilgisiz ilanlar ve sosyal medya sayılmaz
-    e = u(65)
-    assert maliyet.piyasaya_uygula([e], {1: _pazar_kaydi([300, 350, 400, 450], birebir=False)}) == []
-    ilgisiz = {"results": [{**r, "ilgili": False} for r in benzer["results"]]}
-    assert maliyet.piyasaya_uygula([e], {1: ilgisiz}) == [] and e["price_tl"] == 65
+    assert maliyet.piyasaya_uygula([a], {1: benzer}) == [] and a["price_tl"] == 65 and "piyasa" not in a
+    assert puanlama.fiyat_ayrintisi(a) == {"fiyat_kaynagi": "maliyet", "maliyet_fiyati": None, "piyasa_bilgisi": None}
+    assert "önerilen fiyat ~65 TL · saat" in maliyet.yazi(a)
+    # benzerlerin ortancasının üstündeki pahalı ürün de indirilmez
+    c = u(600, 150.0)
+    assert maliyet.piyasaya_uygula([c], {1: benzer}) == [] and c["price_tl"] == 600
     # aynı ürünün yeterli fiyatı varsa o kullanılır (benzerler karışmaz)
     f = u(65)
     karisik = {"found_count": 3, "results": _pazar_kaydi([300, 380, 400])["results"] + benzer["results"]}
     maliyet.piyasaya_uygula([f], {1: karisik})
     assert f["price_tl"] == 345 and f["piyasa"] == {"medyan": 380, "fiyatli": 3, "satis_sonucu": 3}
+    # eski kayıtlarda kalmış benzer ürün bilgisi, aynı ürünün fiyatıymış gibi yazılmaz
+    eski = u(220)
+    eski["score_detail"] = {"maliyet_fiyati": 65, "piyasa_bilgisi": {"medyan": 338, "ceyrek": 242, "fiyatli": 10,
+                                                                    "satis_sonucu": 11, "benzer": True}}
+    assert "ortancası" not in maliyet.yazi(eski) and "önerilen fiyat ~220 TL · saat" in maliyet.yazi(eski)
 
 
 def test_kaydi_zayiflayan_urun_maliyet_fiyatina_doner():
     """30 Kasım 2026: fiyat eski kayda göre 120 → 300 oldu, aynı çalışmada ürün yeniden arandı ve yeni
     kayıtta tek fiyatlı ilan kaldı; fiyat 300'de asılı kaldı."""
     u = urun(1, "Puppy", 10, 100, print_time_min=60, weight_g=20, cost_tl=40.0, price_tl=120, hourly_profit_tl=80.0)
-    maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([330, 340, 350, 400, 500, 600], birebir=False)})
-    assert u["price_tl"] == 310 and u["piyasa"]["benzer"] is True      # çeyrek 342,5 × 0,9 → 310
-    assert maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([234], birebir=False)}) == [u]
+    maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([330, 340, 350, 400, 500, 600])})
+    assert u["price_tl"] == 340 and u["piyasa"]["medyan"] == 375       # ortanca 375 × 0,9 → 340
+    assert maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([234])}) == [u]
     assert u["price_tl"] == 120 and u["hourly_profit_tl"] == 80.0 and "piyasa" not in u
     assert puanlama.fiyat_ayrintisi(u) == {"fiyat_kaynagi": "maliyet", "maliyet_fiyati": 120, "piyasa_bilgisi": None}
-    assert maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([234], birebir=False)}) == []   # zaten maliyet fiyatında
+    assert maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([234])}) == []   # zaten maliyet fiyatında
     # kaydı hiç okunamayan ürün olduğu gibi kalır
     v = urun(2, "X", 10, 100, print_time_min=60, weight_g=20, cost_tl=40.0, price_tl=120, hourly_profit_tl=80.0)
-    maliyet.piyasaya_uygula([v], {2: _pazar_kaydi([330, 340, 350, 400, 500, 600], birebir=False)})
-    assert maliyet.piyasaya_uygula([v], {}) == [] and v["price_tl"] == 310
+    maliyet.piyasaya_uygula([v], {2: _pazar_kaydi([330, 340, 350, 400, 500, 600])})
+    assert maliyet.piyasaya_uygula([v], {}) == [] and v["price_tl"] == 340
 
 
 def test_piyasaya_gore_fiyat():

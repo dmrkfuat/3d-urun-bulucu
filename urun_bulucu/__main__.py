@@ -62,7 +62,7 @@ def calistir(bugun: date | None = None) -> int:
     # Daha önce e-ticarette aranmış ürünlerde fiyat piyasaya göre önerilir (puanlamadan önce).
     kayitlar: dict[int, dict] = {}
     try:
-        kayitlar = pazar.kayitlari_oku(depo, urunler)   # aynı ürün fiyatları; yoksa benzer ürün fiyatları
+        kayitlar = pazar.kayitlari_oku(depo, urunler)   # yalnızca aynı ürünün fiyatları fiyata girer
     except Exception as e:  # noqa: BLE001 — fiyat maliyetten kalır
         print(f"UYARI: Piyasa kayıtları okunamadı: {e}")
     # Kategorilerimiz dışındaki ürünler Türkiye'de satılıyor mu (satılmıyorsa listeye girmez).
@@ -73,9 +73,7 @@ def calistir(bugun: date | None = None) -> int:
         print(f"UYARI: Türkiye pazar kontrolü yapılamadı: {e}")
     try:
         fiyatlanan = maliyet.piyasaya_uygula(urunler, kayitlar)
-        benzerden = sum(1 for u in fiyatlanan if u["piyasa"].get("benzer"))
-        print(f"Piyasaya göre fiyat: {len(fiyatlanan)} ürün "
-              f"({len(fiyatlanan) - benzerden} aynı ürün, {benzerden} benzer ürün fiyatından)")
+        print(f"Piyasaya göre fiyat: {len(fiyatlanan)} ürün (aynı ürünün Türkiye'deki fiyatından)")
     except Exception as e:  # noqa: BLE001 — fiyat maliyetten kalır
         print(f"UYARI: Piyasa fiyatları uygulanamadı: {e}")
 

@@ -79,7 +79,7 @@
   }
   // Satış sonuçları: "birebir" işaretli olanlar MakerWorld modeliyle AYNI ürün (sunucudaki
   // pazar.ayni_urun_mu kuralı); diğerleri aynı kategoride farklı ürünlerdir. Önerilen fiyat sunucuda
-  // önce aynı ürünlerden, yeterli fiyat yoksa benzerlerin ucuz çeyreği ve ortancasından hesaplanır.
+  // yalnızca aynı ürünlerden hesaplanır; aynı ürün yoksa maliyetten (gram ve süre). Farklı ürünler yalnızca bilgidir.
   const ayniUrunler = (o) => ((o && o.results) || []).filter((r) => r.kaynak !== "sosyal" && r.birebir);
   // "ilgili: false" (sunucudaki pazar.ilanla_ilgili): 3D yazıcı ya da alakasız ilan; benzer ürün sayılmaz.
   const benzerUrunler = (o) => ((o && o.results) || []).filter((r) => r.kaynak !== "sosyal" && !r.birebir && r.ilgili !== false);
@@ -103,7 +103,7 @@
   const pazarListesi = (o) => {
     const ayni = ayniUrunler(o), benzer = benzerUrunler(o);
     return (ayni.length ? `<p style="margin:6px 0 2px"><b>Aynı ürün</b></p><ul style="margin:0;padding-left:18px">${ayni.slice(0, 10).map(satisSatiri).join("")}</ul>` : "")
-      + (benzer.length ? `<p class="muted" style="margin:8px 0 2px">Aynı kategoride, farklı ürünler (aynı ürünün fiyatı yoksa önerilen fiyatta kullanılır)</p><ul class="muted" style="margin:0;padding-left:18px">${benzer.slice(0, 5).map(satisSatiri).join("")}</ul>` : "");
+      + (benzer.length ? `<p class="muted" style="margin:8px 0 2px">Aynı kategoride, farklı ürünler (yalnızca bilgi; önerilen fiyata katılmaz)</p><ul class="muted" style="margin:0;padding-left:18px">${benzer.slice(0, 5).map(satisSatiri).join("")}</ul>` : "");
   };
   const grafikler = new Map();
 

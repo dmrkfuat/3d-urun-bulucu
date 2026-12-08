@@ -81,7 +81,7 @@ def piyasa_bonusu(u: dict) -> tuple[int, str | None]:
 def fiyat_ayrintisi(u: dict) -> dict:
     """score_detail'e yazılan fiyat bilgisi (panel ve rapor için)."""
     p = u.get("piyasa")
-    return {"fiyat_kaynagi": "benzer" if p and p.get("benzer") else "piyasa" if p else "maliyet",
+    return {"fiyat_kaynagi": "piyasa" if p else "maliyet",
             "maliyet_fiyati": u.get("maliyet_fiyati"), "piyasa_bilgisi": u.get("piyasa")}
 
 

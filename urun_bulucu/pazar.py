@@ -748,8 +748,8 @@ def bagimsiz_etiket(satici: str | None) -> str | None:
 #   başlıkta geçmeli. "Tree Reindeer Angel" setinde "geyik" + "ağaç" geçen her yılbaşı süsü aynı ürün
 #   sayılıyordu (30 Kasım 2026: 11 farklı geyik süsü).
 # Yalnızca aynı ürün sayılan sonuçlar fiyat istatistiğine ve piyasa bonusuna girer; diğerleri "aynı
-# kategoride" olarak ayrıca gösterilir. Önerilen fiyat önce aynı ürünlerden hesaplanır; yeterli fiyat yoksa
-# benzer ürünlerin fiyatlarına bakılır (benzer_fiyat_kumesi, maliyet.piyasaya_uygula).
+# kategoride" olarak ayrıca gösterilir. Önerilen fiyat yalnızca aynı ürünlerden hesaplanır
+# (maliyet.piyasaya_uygula); yeterli fiyat yoksa maliyete göre kalır, benzer ürünlerin fiyatına bakılmaz.
 GENEL_KAVRAMLAR = {
     # sezon / tema
     "christmas", "xmas", "holiday", "holidays", "festive", "winter", "halloween", "easter", "valentine",
@@ -1207,13 +1207,6 @@ def _fiyat_kumesi(sonuclar: list[dict]) -> list[float]:
     return _kirp([r["price"] for r in sonuclar if r.get("price") is not None and r.get("birebir")])
 
 
-def benzer_fiyat_kumesi(sonuclar: list[dict]) -> list[float]:
-    """Aynı ürünün yeterli fiyatı yokken önerilen fiyat için bakılan geniş küme: aynı ürün ve aynı tipteki
-    benzer ürünlerin fiyatları (ilgisiz ilanlar ve sosyal medya hariç), uç değerler atılmış."""
-    return _kirp([r["price"] for r in sonuclar if r.get("price") is not None and r.get("kaynak") != "sosyal"
-                  and (r.get("birebir") or r.get("ilgili") is not False)])
-
-
 def _benzer_eki(o: dict | None) -> str:
     """ " (aynı kategoride 11 farklı ürün: 145–599 TL, ortanca 337 TL)"; benzer ürün yoksa boş."""
     benzer = benzer_urunler(o)
@@ -1230,9 +1223,9 @@ def ayni_urunler(o: dict | None) -> list[dict]:
 
 
 def benzer_urunler(o: dict | None) -> list[dict]:
-    """Aynı kategoride ama aynı ürün sayılmayan satış sonuçları (fiyat istatistiğine girmez; aynı ürünün
-    fiyatı yoksa önerilen fiyatta kullanılır). Ürünle ilgisiz çıkan ilanlar (ilgili=False: 3D yazıcı,
-    alakasız ürün) sayılmaz."""
+    """Aynı kategoride ama aynı ürün sayılmayan satış sonuçları (yalnızca bilgi: fiyat istatistiğine de
+    önerilen fiyata da girmez). Ürünle ilgisiz çıkan ilanlar (ilgili=False: 3D yazıcı, alakasız ürün)
+    sayılmaz."""
     return [r for r in (o or {}).get("results") or []
             if r.get("kaynak") != "sosyal" and not r.get("birebir") and r.get("ilgili") is not False]
 

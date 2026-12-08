@@ -117,7 +117,6 @@ def test_ayikla_ve_ozetle(monkeypatch):
     assert (o["found_count"], o["min_price"], pazar.medyan(o)) == (0, None, None)
     assert pazar.fiyat_yazi(o, 65) == ("Aynı ürün Türkiye'de satışta bulunamadı "
                                        "(aynı kategoride 7 farklı ürün: 135–279 TL, ortanca 204 TL)")
-    assert pazar.benzer_fiyat_kumesi(o["results"]) == [134.99, 179.0, 229.0, 279.0]   # 65.918 TL uç değer atılır
     # Aynı ürün sayılanlar: 65.918 TL uç değer istatistikten atılır (ortancanın 5 katından fazla)
     o = pazar.ozetle(5, [{**r, "birebir": True} for r in pazar.birlestir(g, m)], "fidget yüzük 3d baskı")
     assert (o["found_count"], o["min_price"], o["max_price"], o["currency"]) == (7, 134.99, 279.0, "TL")
