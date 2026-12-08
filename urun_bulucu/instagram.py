@@ -120,7 +120,11 @@ def gonderi_metni(urun: dict) -> str:
         satirlar.append(f"{sezon_notu.split(':')[0]} için şimdiden sipariş verebilirsiniz.")
     elif urun.get("category") in KATEGORI_CUMLESI:
         satirlar.append(KATEGORI_CUMLESI[urun["category"]])
-    satirlar += ["", "🎨 İstediğiniz renkte basabiliriz.", "📩 Sipariş ve fiyat için DM'den yazabilirsiniz."]
+    satirlar += ["", "🎨 İstediğiniz renkte basabiliriz."]
+    if config.SHOPIER_MAGAZA:
+        satirlar += ["🛍️ Sipariş için profilimizdeki linke tıklayabilirsiniz.", "📩 Sorularınız için DM'den yazabilirsiniz."]
+    else:
+        satirlar.append("📩 Sipariş ve fiyat için DM'den yazabilirsiniz.")
     etiket = " ".join(etiketler(urun))
     govde = "\n".join(satirlar)
     sinir = config.INSTAGRAM_ACIKLAMA_SINIRI - len(etiket) - 2

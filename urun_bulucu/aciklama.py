@@ -59,8 +59,7 @@ geneldir: "Harika bir ürün", "Yeni ürünümüz", "3D baskı figür", yalnızc
 kancası birbirinden farklı tekniklerle yazılsın; aynı kalıp iki kez kullanılmasın.
 - "metin": kancadan sonraki gövde, 2-4 kısa paragraf (toplam en fazla 450 karakter). Ürünün ne olduğunu, \
 neden hoş olduğunu ve kime/nereye yakıştığını sıcak, kibar ve doğal bir Türkçeyle anlat; görseldeki gerçek \
-ayrıntılardan yararlan. Sonda istenen renkte basılabileceğini ve sipariş/fiyat için DM'den \
-yazabileceklerini nazikçe belirt ("DM'den yazabilirsiniz", "memnuniyetle yardımcı oluruz" gibi). \
+ayrıntılardan yararlan. <<SIPARIS>> \
 Emojiyi ölçülü kullan.
 - "etiketler": 8-12 hashtag ("#" ile). Çoğu Türkiye'de gerçekten aranan Türkçe etiketler olsun (Türkçe \
 karakterlerle, boşluksuz: #yılbaşıhediyesi, #masaüstüdekor); birkaç tane de yaygın İngilizce etiket \
@@ -90,6 +89,17 @@ YASAK = re.compile(r"bambu|p1s|makerworld|\b\d+(?:[.,]\d+)?\s*(dk|dakika|sa\b|sa
                    r"|https?://|www\.|\b[a-z0-9-]+\.(?:com|net|org|tr|shop|store|io|co)\b(?!-)"
                    r"|\b[a-z0-9-]+\s+(?:nokta|dot)\s+(?:com|net|org)\b",
                    re.IGNORECASE)
+
+SIPARIS_DM = ("Sonda istenen renkte basılabileceğini ve sipariş/fiyat için DM'den yazabileceklerini nazikçe "
+              "belirt (“DM'den yazabilirsiniz”, “memnuniyetle yardımcı oluruz” gibi).")
+SIPARIS_LINK = ("Sonda istenen renkte basılabileceğini, siparişin profildeki linkten verilebileceğini ve "
+                "soruları için DM'den yazabileceklerini nazikçe belirt (“Profilimizdeki linkten sipariş "
+                "verebilirsiniz”, “sorularınız için DM'den yazabilirsiniz” gibi). Web adresi ya da site adı yazma.")
+
+
+def talimat() -> str:
+    """Claude'a verilen talimat; sipariş çağrısı Shopier mağazası tanımlıysa profildeki linke yönlendirir."""
+    return TALIMAT.replace("<<SIPARIS>>", SIPARIS_LINK if config.SHOPIER_MAGAZA else SIPARIS_DM)
 
 
 class AciklamaHatasi(RuntimeError):
@@ -166,7 +176,7 @@ def claude_ile_yaz(secimler: list[dict], api_key: str, istemci=None,
         blok = gorsel.indir(gorsel.kucuk_adres(url), http) or gorsel.indir(url, http) if url else None
         if blok:
             icerik.append(blok)
-    icerik.append({"type": "text", "text": TALIMAT})
+    icerik.append({"type": "text", "text": talimat()})
 
     istemci = istemci or anthropic.Anthropic(api_key=api_key)
     try:

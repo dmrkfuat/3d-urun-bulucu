@@ -99,3 +99,29 @@ def test_ret_ve_bozuk_yanit_hata_verir():
         stop_reason="end_turn", usage=None, content=[SimpleNamespace(type="text", text="metin")])
     with pytest.raises(aciklama.AciklamaHatasi, match="JSON"):
         aciklama.claude_ile_yaz(_secimler(), "KEY", istemci=bozuk)
+
+
+# ------------------------------------------------------------------ sipariş çağrısı: Shopier mağazası
+def test_siparis_cagrisi_magaza_varsa_profildeki_linke_yonlendirir(monkeypatch):
+    u = urun(1, "Impossible Thread Fidget", 10, 100, color_count=2)
+    monkeypatch.setattr(config, "SHOPIER_MAGAZA", "https://www.shopier.com/ornek")
+    m = instagram.gonderi_metni(u)
+    assert "profilimizdeki linke" in m and "Sorularınız için DM" in m
+    assert "shopier" not in m.lower()                       # açıklamada adres yazmaz (tıklanmaz)
+    t = aciklama.talimat()
+    assert "<<SIPARIS>>" not in t and "profildeki linkten" in t
+
+
+def test_siparis_cagrisi_magaza_yoksa_dm(monkeypatch):
+    u = urun(1, "Impossible Thread Fidget", 10, 100, color_count=2)
+    monkeypatch.setattr(config, "SHOPIER_MAGAZA", "")
+    m = instagram.gonderi_metni(u)
+    assert "Sipariş ve fiyat için DM" in m and "profil" not in m
+    t = aciklama.talimat()
+    assert "<<SIPARIS>>" not in t and "sipariş/fiyat için DM" in t and "profildeki link" not in t
+
+
+def test_son_kart_satirlari_ekrana_sigar():
+    # İlk satır 88 punto: 15 harfi geçerse 1080 piksele sığmaz; öbürleri 54 punto.
+    ilk, *digerleri = config.INSTAGRAM_SON_KART
+    assert len(ilk) <= 15 and all(len(s) <= 28 for s in digerleri)

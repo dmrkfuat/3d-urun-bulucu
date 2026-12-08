@@ -258,8 +258,25 @@ INSTAGRAM_KIRP = {"sol": 0.0, "sag": 0.10, "ust": 0.0, "alt": 0.0}
 # Instagram'la aynı). Bu videolar Instagram'a planlanırsa düzenlemede ikinci kez kırpılmaz (yol "_k" ile biter).
 KOPRU_KIRP = INSTAGRAM_KIRP
 INSTAGRAM_KANCA_SN = 2.5            # kanca yazısı videonun ilk kaç saniyesinde görünür
-INSTAGRAM_SON_KART_SN = 2.5         # sona eklenen "DM" kartının süresi (0: eklenmez)
-INSTAGRAM_SON_KART = ("SİPARİŞ İÇİN DM", "İstediğiniz renkte basılır")
+INSTAGRAM_SON_KART_SN = 2.5         # sona eklenen sipariş kartının süresi (0: eklenmez)
+# Shopier mağazası; adresi Instagram profilindeki linkte durur (açıklamadaki bağlantı tıklanmaz). Doluysa
+# açıklamalar ve video sonundaki kart siparişi profildeki linke yönlendirir, DM yalnızca soru için anılır.
+# Boş bırakılırsa eskisi gibi "sipariş için DM" denir. Mağazada ürün olunca açılacak:
+# SHOPIER_MAGAZA = "https://www.shopier.com/nozzlelabb"
+SHOPIER_MAGAZA = ""
+# Panelden sıraya alınan ürünler resmi Shopier API'siyle yüklenir (urun_bulucu/shopier.py; SHOPIER_PAT gerekir).
+SHOPIER_API = "https://api.shopier.com/v1"
+SHOPIER_CALISMA_BASINA_EN_FAZLA = 5   # bir çalışmada en fazla kaç ürün yüklenir
+SHOPIER_GORSEL_EN_FAZLA = 5           # Shopier sınırı
+SHOPIER_STOK = 10                     # siparişe özel üretim: stok yalnızca "satışta" görünsün diye
+SHOPIER_KARGOYA_TESLIM_GUN = 3        # Shopier 1-3 gün kabul eder
+SHOPIER_NOT_BASLIGI = "Renk tercihiniz"   # siparişte müşteriye çıkan not alanının başlığı
+# Açıklamadaki satır sonları Shopier'e böyle gönderilir. Shopier düz satır sonunu sayfada göstermiyor
+# (metin tek paragraf oluyor); "<br>" işe yarıyorsa burada değiştirilir (henüz denenmedi).
+SHOPIER_SATIR_SONU = "\n"
+SHOPIER_TAKILMA_DK = 30               # bu kadar süredir 'isleniyor' kalan kayıt yarım kalmış sayılır
+INSTAGRAM_SON_KART = (("LİNK PROFİLDE", "Sipariş için tıklayın", "İstediğiniz renkte basılır") if SHOPIER_MAGAZA
+                      else ("SİPARİŞ İÇİN DM", "İstediğiniz renkte basılır"))
 INSTAGRAM_DUZENLEME_SURESI_SN = 400  # bir videonun düzenlenmesi en fazla bu kadar sürebilir
 
 # Web paneli (GitHub Pages). Telegram mesajının sonunda bağlantısı verilir.
@@ -306,6 +323,7 @@ class Ayarlar:
     anthropic_key: str = ""
     serper_key: str = ""
     etsy_key: str = ""
+    shopier_pat: str = ""
 
     @property
     def supabase_var(self) -> bool:
@@ -326,4 +344,5 @@ def ayarlari_oku() -> Ayarlar:
         anthropic_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
         serper_key=os.getenv("SERPER_KEY", "").strip(),
         etsy_key=os.getenv("ETSY_API_KEY", "").strip(),
+        shopier_pat=os.getenv("SHOPIER_PAT", "").strip(),
     )

@@ -54,3 +54,15 @@ jobs:
           # Facebook türü (EAA…) token için paylaşılacak hesap (@nozzlelabb); gizli değil.
           INSTAGRAM_HESAP_ID: ${{ vars.INSTAGRAM_HESAP_ID || '17841480431263019' }}
         run: python -m urun_bulucu.instagram
+
+      # Panelde "Shopier'e yükle" denen ürünler (shopier_urunler sırası). SHOPIER_PAT secret'ı yoksa ya da
+      # sıra boşsa hiçbir istek atmadan biter. Instagram adımı hata verse de çalışır.
+      - name: Shopier'e sıradaki ürünleri yükle
+        if: ${{ !cancelled() }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SHOPIER_PAT: ${{ secrets.SHOPIER_PAT }}
+        run: python -m urun_bulucu.shopier

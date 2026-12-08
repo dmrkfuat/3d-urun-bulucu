@@ -61,6 +61,7 @@
   let secimler = [];
   let isaretler = new Map();
   let pazar = new Map();
+  let shopierKayit = new Map(), shopierTabloVar = true;   // ürün → Shopier yükleme sırası kaydı
   let planIdleri = new Set();
 
   async function planIdleriYukle() {
@@ -173,6 +174,9 @@
     // Bu tablolar SQL güncellemesi çalıştırılmadıysa yoktur; panel yine çalışsın.
     const pz = ids.length ? await sb.from("market_checks").select("*").in("product_id", ids) : { data: [] };
     pazar = new Map((pz.data || []).map((m) => [m.product_id, m]));
+    const sh = ids.length ? await sb.from("shopier_urunler").select("*").in("product_id", ids).order("created_at") : { data: [] };
+    shopierTabloVar = !sh.error;
+    shopierKayit = new Map((sh.data || []).map((k) => [k.product_id, k]));   // aynı üründe en yeni kayıt kalır
     await planIdleriYukle();
     const kategoriler = [...new Set(secimler.map((r) => r.products.category).filter(Boolean))];
     const secili = $("#kategori").value;
@@ -213,10 +217,10 @@
     return String(p.name || "").replace(/\(?\b(no ?ams|no glue|updated|print[- ]in[- ]place)\b\)?/gi, " ")
       .replace(/\s+/g, " ").replace(/^[\s|•·–-]+|[\s|•·–-]+$/g, "").trim();
   }
-  // Açıklama: Instagram metninin tanıtım paragrafları (DM çağrısı ve etiketler çıkar) + ürün bilgileri + iade notu.
+  // Açıklama: Instagram metninin tanıtım paragrafları (DM/profildeki link çağrısı ve etiketler çıkar) + ürün bilgileri + iade notu.
   function shopierAciklama(p, metin) {
     const paragraflar = String(metin || "").split(/\n\s*\n/).map((x) => x.trim())
-      .filter((x) => x && !x.startsWith("#") && !/\bDM\b|direkt mesaj|mesaj atın/i.test(x));
+      .filter((x) => x && !x.startsWith("#") && !/\bDM\b|direkt mesaj|mesaj atın|profil|biyografi|\blink/i.test(x));
     const renk = p.color_count > 1 ? `Çok renkli (${p.color_count} renk). Renk tercihinizi sipariş sırasında belirtebilirsiniz.`
       : "Tek renk. Renk tercihinizi sipariş sırasında belirtebilirsiniz.";
     return [
@@ -226,6 +230,7 @@
         "• Ölçü: [ölçüyü yaz] cm",
         `• Renk: ${renk}`,
         "• Siparişe özel üretilir, 2-3 iş gününde kargoya verilir.",
+        "• Görseller temsilidir; ürün seçtiğiniz renkte üretilir.",
         "• 3D baskı ürünlerde yüzeyde ince katman çizgileri görülebilir; bu bir kusur değil, üretim yönteminin doğal izidir."].join("\n"),
       "İade: Ürün elinize ulaştıktan sonra 14 gün içinde iade edebilirsiniz. İsim yazılı gibi kişiye özel üretilen ürünlerde cayma hakkı yoktur.",
     ].join("\n\n");
@@ -352,7 +357,8 @@
               <p class="shFiyat font-body-sm text-body-sm m-0"></p>
               <label>Açıklama<textarea class="shAciklama" rows="12">${esc(shopierAciklama(p, r.instagram_caption))}</textarea></label>
               <div class="satir"><button type="button" class="ikincil shKopyala" data-hedef="shAciklama">Açıklamayı kopyala</button><span class="kaydedildi shDurum" role="status"></span></div>
-              <p class="muted m-0">Açıklamadaki [ölçüyü yaz] yerine bastığın ürünün ölçüsünü yaz. Fotoğraf olarak kendi baskının fotoğraflarını kullan; MakerWorld görselleri tasarımcınındır.</p>
+              <div class="shYukle satir"></div>
+              <p class="muted m-0">Açıklamadaki [ölçüyü yaz] yerine ürünün ölçüsünü yazabilirsin; yazmazsan o satır yüklenirken çıkarılır. "Shopier'e yükle" ürünü MakerWorld görselleriyle hemen yayınlar; yüklendikten sonra düzeltmeler Shopier panelinden yapılır.</p>
             </div>
           </details>` : ""}
           <details class="ayrintiAc rounded-lg bg-surface-container-low/60 px-3 py-1.5"><summary class="font-label-md text-label-md py-1">Ayrıntılar ve işaretler</summary>
@@ -442,6 +448,46 @@
       try { await navigator.clipboard.writeText(alan.value); durum.textContent = "Kopyalandı ✓"; }
       catch (e) { alan.select(); durum.textContent = "Seçildi; kopyalamak için Ctrl+C"; }
     }));
+
+    // Shopier'e yükleme: satır shopier_urunler tablosuna 'bekliyor' yazılır, GitHub sıradakileri yükler.
+    const yukAlan = bolum.querySelector(".shYukle");
+    const yukHata = (m) => { durum.style.color = "var(--bad)"; durum.textContent = m; };
+    const yukCiz = () => {
+      const k = shopierKayit.get(pid);
+      if (!shopierTabloVar) { yukAlan.innerHTML = `<span class="muted">Shopier'e yükleme için Supabase'te supabase/guncelleme_2026-12-08_shopier.sql çalıştırılmalı.</span>`; return; }
+      if (!k) yukAlan.innerHTML = `<button type="button" class="ana" data-is="yukle">Shopier'e yükle</button>`;
+      else if (k.status === "yuklendi") yukAlan.innerHTML = `<span>✓ Shopier'e yüklendi${k.shopier_url ? `: <a href="${url(k.shopier_url)}" target="_blank" rel="noopener">ürünü aç ↗</a>` : ""}</span> <button type="button" class="ikincil" data-is="sil" title="Yalnızca paneldeki kaydı siler; Shopier'deki ürün silinmez">Kaydı unut</button>`;
+      else if (k.status === "hata") yukAlan.innerHTML = `<span class="text-error">⚠️ Yüklenemedi: ${esc(k.error || "bilinmeyen hata")}</span> <button type="button" class="ana" data-is="yukle">Yeniden dene</button>`;
+      else yukAlan.innerHTML = `<span>⏳ ${k.status === "isleniyor" ? "Yükleniyor…" : "Sırada: GitHub bir sonraki çalışmasında yükler (birkaç dakika ile birkaç saat arası)."}</span>${k.status === "bekliyor" ? ` <button type="button" class="ikincil" data-is="sil">Sıradan çıkar</button>` : ""}`;
+    };
+    yukCiz();
+    yukAlan.addEventListener("click", async (e) => {
+      const dugme = e.target.closest("button[data-is]");
+      if (!dugme) return;
+      durum.style.color = ""; durum.textContent = "";
+      const eski = shopierKayit.get(pid);
+      if (dugme.dataset.is === "sil") {
+        const { error } = await sb.from("shopier_urunler").delete().eq("id", eski.id);
+        if (error) return yukHata("Silinemedi: " + error.message);
+        shopierKayit.delete(pid); return yukCiz();
+      }
+      const ad = bolum.querySelector(".shAd").value.trim();
+      // Doldurulmamış ölçü satırı çıkar; doldurulmamış tanıtım yeri varsa yüklenmez.
+      const aciklama = bolum.querySelector(".shAciklama").value.split("\n").filter((x) => !x.includes("[ölçüyü yaz]")).join("\n").trim();
+      if (ad.length < 3) return yukHata("Ürün adı çok kısa.");
+      if (/\[[^\]]*\]/.test(aciklama)) return yukHata("Açıklamada doldurulmamış köşeli parantezli yer var; yaz ya da sil.");
+      const kargo = Math.max(0, Number(kargoAlan.value) || 0);
+      const { satis } = shopierFiyat(p.price_tl, kargo);
+      const markalar = markaBul(p.name);
+      if (markalar.length && !confirm(`Bu ürünün adında tanınmış marka/karakter var (${markalar.join(", ")}). Şikâyet gelirse ilan ya da mağaza kapatılabilir. Yine de yüklensin mi?`)) return;
+      if (!confirm(`"${ad}" ${tl(satis)} fiyatla, ${kargo ? "ücretsiz kargoyla" : "kargo alıcıdan olacak şekilde"} Shopier mağazanda yayınlanacak. Onaylıyor musun?`)) return;
+      dugme.disabled = true;
+      if (eski) await sb.from("shopier_urunler").delete().eq("id", eski.id);   // hatalı kayıt: yeniden deneme
+      const { data, error } = await sb.from("shopier_urunler").insert({ product_id: pid, title: ad, description: aciklama, price_tl: satis,
+        shipping_payer: kargo ? "sellerPays" : "buyerPays", category: p.category || null }).select().single();
+      if (error) { dugme.disabled = false; return yukHata("Sıraya eklenemedi: " + error.message); }
+      shopierKayit.set(pid, data); yukCiz();
+    });
   }
 
   $("#listeAra").addEventListener("input", kartlariCiz);
