@@ -339,7 +339,7 @@
               <div class="satir"><button type="button" class="ikincil igKopyala">Metni kopyala</button><span class="muted igSayac"></span></div>
               <label>Video (MP4/MOV, en fazla 50 MB, dikey 9:16 önerilir)<input type="file" class="igVideo" accept="video/mp4,video/quicktime,.mp4,.mov"></label>
               <label>Paylaşım zamanı<input type="datetime-local" class="igZaman"></label>
-              <label class="igDuzenle" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" class="igDuzenleKutu" checked> Videoyu otomatik düzenle (başa kanca yazısı, sona "Sipariş için DM" kartı, 9:16)</label>
+              <label class="igDuzenle" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" class="igDuzenleKutu" checked> Videoyu otomatik düzenle (başa kanca yazısı, sona "Link profilde" kartı, 9:16)</label>
               <label class="igDuzenle" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" class="igHikayeKutu"> Hikâye olarak da paylaş (en çok 60 sn)</label>
               <div class="satir"><button type="button" class="ana igPlanla">Paylaşımı planla</button><span class="kaydedildi igDurum" role="status"></span></div>
               <details><summary>Video yerine fotoğraflarla paylaş (carousel)</summary>
@@ -1468,7 +1468,7 @@
     medyaSipId = id; medyaSekme = "bu"; medyaUrl.clear();
     medyaSecili = sipMedya(sipBul(id))[0]?.yol || null;
     const s = sipBul(id);
-    $("#medyaAciklama").value = s ? `${s.urun_adi} baskıda 🖨️\nSipariş için DM'den yazabilirsiniz.` : "";
+    $("#medyaAciklama").value = s ? `${s.urun_adi} baskıda 🖨️\n🛍️ Sipariş için profilimizdeki linke tıklayabilirsiniz.\n📩 Sorularınız için DM'den yazabilirsiniz.` : "";
     $("#medyaZaman").value = sipYerelZaman(new Date(Date.now() + 36e5).toISOString());
     medyaYaz("");
     $("#medyaPencere").hidden = false;
