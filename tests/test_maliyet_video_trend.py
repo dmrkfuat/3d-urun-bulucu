@@ -16,15 +16,32 @@ def test_maliyet_hesabi(monkeypatch):
     monkeypatch.setattr(config, "FILAMENT_TL_KG", 800)
     monkeypatch.setattr(config, "SAAT_MALIYETI_TL", 3)
     monkeypatch.setattr(config, "FIRE_ORANI", 0.10)
-    monkeypatch.setattr(config, "FIYAT_CARPANI", 3)
+    monkeypatch.setattr(config, "FIYAT_KADEMELERI", ((0, 3.0), (50, 2.5)))
     monkeypatch.setattr(config, "EN_DUSUK_FIYAT_TL", 50)
-    # 100 g, 2 saat: filament 100*1.1*0.8 = 88 TL, makine 6 TL → 94 TL; fiyat 282 → 285
+    # 100 g, 2 saat: filament 100*1.1*0.8 = 88 TL, makine 6 TL → 94 TL; 50 TL üstü: 94 × 2,5 = 235
     s = maliyet.hesapla(100, 120)
-    assert s == {"maliyet_tl": 94.0, "fiyat_tl": 285, "saatlik_kazanc_tl": 95.5}
+    assert s == {"maliyet_tl": 94.0, "fiyat_tl": 235, "saatlik_kazanc_tl": 70.5}
+    # 30 g, 1 saat: 26,4 + 3 = 29,4 TL; 50 TL altı: × 3 = 88,2 → 90
+    assert maliyet.hesapla(30, 60)["fiyat_tl"] == 90
     # Küçük parça: fiyat en düşük sınıra çekilir
     assert maliyet.hesapla(5, 20)["fiyat_tl"] == 50
     assert maliyet.hesapla(None, 60) is None
     assert maliyet.hesapla(20, None) is None
+
+
+def test_kademeli_carpan_esikte_fiyat_dusmez(monkeypatch):
+    monkeypatch.setattr(config, "FIYAT_KADEMELERI", ((0, 3.0), (50, 2.5)))
+    assert maliyet.carpanli_fiyat(40) == 120          # × 3
+    assert maliyet.carpanli_fiyat(50) == 150
+    assert maliyet.carpanli_fiyat(55) == 150          # 2,5 × 55 = 137,5 değil: eşikteki fiyat taban
+    assert maliyet.carpanli_fiyat(60) == 150
+    assert maliyet.carpanli_fiyat(100) == 250         # × 2,5
+    fiyatlar = [maliyet.carpanli_fiyat(m / 2) for m in range(0, 801)]
+    assert fiyatlar == sorted(fiyatlar)               # maliyet artınca fiyat hiç azalmaz
+    # Üç kademe ve sırasız yazılmış ayar
+    monkeypatch.setattr(config, "FIYAT_KADEMELERI", ((100, 2.0), (0, 3.0), (50, 2.5)))
+    assert maliyet.carpanli_fiyat(110) == 250         # 2 × 110 = 220 değil: 2,5 × 100 taban
+    assert maliyet.carpanli_fiyat(200) == 400
 
 
 def test_urunde_gram_renk_ve_maliyet():

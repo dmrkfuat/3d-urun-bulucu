@@ -382,8 +382,10 @@ Scrapling'in gizli tarayıcı, bot korumasını aşma ve proxy özellikleri kull
 
 `maliyet = gram × (1 + fire) × filament TL/kg ÷ 1000 + baskı saati × saat maliyeti`,
 `önerilen fiyat = maliyet × fiyat çarpanı` (en az `EN_DUSUK_FIYAT_TL`, 5 TL'ye yuvarlanır).
+Çarpan maliyete göre kademelidir (`FIYAT_KADEMELERI`): maliyet 50 TL'nin altındaysa ×3, üstündeyse ×2,5;
+eşik geçilince fiyat düşmez (maliyet 50–60 TL arası 150 TL'de kalır, sonra ×2,5 ile artar).
 Gram ve süre modelin P1S profilinden gelir. Varsayılanlar `config.py`'de: 800 TL/kg, saatlik 3 TL,
-%10 fire, ×3, en az 50 TL. Etsy/kargo ücreti ve işçilik dahil değildir.
+%10 fire, en az 50 TL. Etsy/kargo ücreti ve işçilik dahil değildir.
 
 **Piyasaya göre fiyat:** ürün e-ticarette aranmışsa ve en az 3 fiyatlı **aynı ürün** bulunduysa
 önerilen fiyat `ortanca × 0,9` olur (rekabetçi), ama maliyetin 1,5 katının altına inmez

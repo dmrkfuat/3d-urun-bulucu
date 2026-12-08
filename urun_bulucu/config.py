@@ -103,7 +103,11 @@ TREND_BONUS = 5
 FILAMENT_TL_KG = 800        # 1 kg filament fiyatı
 SAAT_MALIYETI_TL = 3        # baskının 1 saati: elektrik (~0,1 kWh) + nozul/tabla yıpranması
 FIRE_ORANI = 0.10           # hatalı baskı ve renk değişimi atığı için filamente eklenen pay
-FIYAT_CARPANI = 3           # önerilen satış fiyatı = maliyet × bu sayı
+# Önerilen satış fiyatı = maliyet × çarpan; çarpan maliyete göre kademelidir, pahalı ürün fazla pahalanmasın
+# ve satış sürsün. (maliyet eşiği TL, çarpan): maliyet eşik ve üstündeyse o çarpan kullanılır. Eşik geçilince
+# fiyat düşmez: önceki kademenin eşikteki fiyatı taban kalır (ör. maliyet 55 TL → 2,5 × 55 = 137,5 değil
+# 3 × 50 = 150; maliyet 60 TL'den sonra 2,5 × maliyet). Raporlarda maliyet ortancası ~40 TL (2026-12-08).
+FIYAT_KADEMELERI = ((0, 3.0), (50, 2.5))
 EN_DUSUK_FIYAT_TL = 50      # önerilen fiyat bunun altına inmez
 
 # Piyasaya göre fiyat: ürünün Türkiye'deki 3D baskı benzerlerinin en az PIYASA_EN_AZ_FIYATLI fiyatı

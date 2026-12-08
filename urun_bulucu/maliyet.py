@@ -3,9 +3,9 @@
 Kaba bir tahmindir: filament gramı ve baskı süresi MakerWorld'deki P1S profilinden gelir,
 fiyatlar config.py'deki ayarlardan. Etsy/kargo ücretleri ve işçilik dahil değildir.
 
-Önerilen fiyat önce maliyetten (maliyet × FIYAT_CARPANI) hesaplanır. Aynı ürünün Türkiye'deki satış
-fiyatları biliniyorsa (e-ticaret araması) piyasaya göre fiyat kullanılır: ortancanın biraz altı, ama
-maliyetin en az PIYASA_EN_AZ_KAR_CARPANI katı. Aynı ürünün yeterli fiyatı yoksa aynı tipteki benzer
+Önerilen fiyat önce maliyetten (maliyet × kademeli çarpan, FIYAT_KADEMELERI) hesaplanır. Aynı ürünün
+Türkiye'deki satış fiyatları biliniyorsa (e-ticaret araması) piyasaya göre fiyat kullanılır: ortancanın
+biraz altı, ama maliyetin en az PIYASA_EN_AZ_KAR_CARPANI katı. Aynı ürünün yeterli fiyatı yoksa aynı tipteki benzer
 ürünlerin fiyatlarına bakılır (benzer_fiyati): maliyete göre fiyat benzerlerin ucuz çeyreği ile ortancası
 arasında değilse o aralığa çekilir.
 """
@@ -31,7 +31,7 @@ def hesapla(gram: int | None, dakika: int | None) -> dict | None:
     filament = gram * (1 + config.FIRE_ORANI) * config.FILAMENT_TL_KG / 1000
     makine = saat * config.SAAT_MALIYETI_TL
     maliyet = filament + makine
-    fiyat = max(config.EN_DUSUK_FIYAT_TL, maliyet * config.FIYAT_CARPANI)
+    fiyat = max(config.EN_DUSUK_FIYAT_TL, carpanli_fiyat(maliyet))
     fiyat = _yuvarla(fiyat)
     return {
         "maliyet_tl": round(maliyet, 1),
@@ -40,9 +40,25 @@ def hesapla(gram: int | None, dakika: int | None) -> dict | None:
     }
 
 
+def carpanli_fiyat(maliyet: float) -> float:
+    """Maliyetin kademeli çarpanla fiyatı (yuvarlamadan ve en düşük fiyat sınırından önce).
+
+    Her kademe maliyeti kendi üst eşiğine kadar kendi çarpanıyla fiyatlar; en büyüğü alınır. Böylece bir
+    eşik geçilince fiyat düşmez, maliyet arttıkça fiyat hiç azalmaz."""
+    kademeler = sorted(config.FIYAT_KADEMELERI)
+    fiyat = 0.0
+    for i, (esik, carpan) in enumerate(kademeler):
+        if maliyet < esik:
+            break
+        ust = kademeler[i + 1][0] if i + 1 < len(kademeler) else maliyet
+        fiyat = max(fiyat, carpan * min(maliyet, ust))
+    return fiyat
+
+
 def _yuvarla(tl: float) -> int:
-    """Fiyatı 5 TL'nin katına yukarı yuvarlar (ör. 83 → 85)."""
-    return int(-(-tl // 5) * 5)
+    """Fiyatı 5 TL'nin katına yukarı yuvarlar (ör. 83 → 85). Önce kuruşa yuvarlanır: 88 × 1,1 × 0,8 gibi
+    hesaplardaki küçük kayan nokta fazlası (235,0000001) tam fiyatı bir sonraki 5'e (240) atlatmasın."""
+    return int(-(-round(tl, 2) // 5) * 5)
 
 
 def piyasa_fiyati(maliyet: float, medyan: float) -> int:
