@@ -127,7 +127,8 @@
   // içerir (bugünün önerileri, Türkiye'de çok satanlar, katalog); az kullanılan ekranlar "Diğer" menüsündedir.
   const SEKME_YUKLE = { liste: () => kartlariCiz(), tum: () => tumYukle(), plan: () => planYukle(),
                         tasarimci: () => tasarimciYukle(), performans: () => performansYukle(),
-                        kesif: () => kesifYukle(), instagram: () => igYukle(), siparis: () => siparisYukle() };
+                        kesif: () => kesifYukle(), instagram: () => igYukle(), siparis: () => siparisYukle(),
+                        fiyat: () => { fiyatAyarDoldur(); fiyatHesapla(); } };
   const DIGER_SEKMELER = ["performans", "tasarimci"];
   const digerKapat = () => { $("#digerMenu").hidden = true; $("#digerDugme").setAttribute("aria-expanded", "false"); };
   function sekmeAc(ad) {
@@ -2030,6 +2031,96 @@
         <td>${esc(m.products.category || "-")}</td><td>${m.printed ? "✓" : ""}</td><td>${m.video ? "✓" : ""}</td>
         <td class="sayi">${m.sold_count}</td><td>${esc(m.note || "")}</td></tr>`).join("");
   }
+
+  // ------------------------------------------------------------ fiyat hesaplama
+  // urun_bulucu/maliyet.py ile aynı formül: üretim maliyeti = filament + saat × (elektrik/yıpranma + amortisman);
+  // fiyat = filament × çarpan + saat × saat ücreti + işçilik + ambalaj (en az enDusuk, 5 TL'ye yukarı); elektrik/yıpranma
+  // ve amortisman yalnızca maliyete (kâra) girer. Varsayılanlar config.py'den kopyadır; tek satırlık JSON kalmalı:
+  // tests/test_maliyet_video_trend.py ikisinin aynı olduğunu denetler. fire yüzde olarak yazılır (config'de oran).
+  const FIYAT_VARSAYILAN = {"filamentKg": 800, "fire": 10, "saatMaliyet": 5, "amortisman": 5, "iscilik": 100, "ambalaj": 50, "saatUcreti": 50, "carpan": 2, "enDusuk": 50};
+  const FIYAT_DUZENLENIR = ["filamentKg", "fire", "saatMaliyet", "amortisman", "iscilik", "ambalaj", "saatUcreti", "carpan"];
+  const kurus = (n) => `${Number(n).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+  const sayiYaz = (n) => Number(n).toLocaleString("tr-TR", { maximumFractionDigits: 2 });
+  const gecerliSayi = (x) => x !== "" && x != null && Number.isFinite(Number(x)) && Number(x) >= 0;
+  // Kullanıcının değiştirdiği ayarlar yalnızca bu tarayıcıda saklanır (varsayılandan farklı olanlar).
+  function fiyatAyarOku() {
+    let kayit = {};
+    try { kayit = JSON.parse(localStorage.getItem("fiyatAyar") || "{}") || {}; } catch (e) { kayit = {}; }
+    const v = { ...FIYAT_VARSAYILAN };
+    for (const k of FIYAT_DUZENLENIR) if (gecerliSayi(kayit[k])) v[k] = Number(kayit[k]);
+    return v;
+  }
+  function fiyatAyarYaz() {
+    const kayit = {};
+    document.querySelectorAll("#fAyarlar [data-ayar]").forEach((i) => {
+      const k = i.dataset.ayar;
+      if (gecerliSayi(i.value) && Number(i.value) !== FIYAT_VARSAYILAN[k]) kayit[k] = Number(i.value);
+    });
+    try {
+      if (Object.keys(kayit).length) localStorage.setItem("fiyatAyar", JSON.stringify(kayit));
+      else localStorage.removeItem("fiyatAyar");
+    } catch (e) { /* tarayıcı depolaması kapalı */ }
+  }
+  function fiyatAyarDoldur() {
+    const v = fiyatAyarOku();
+    document.querySelectorAll("#fAyarlar [data-ayar]").forEach((i) => {
+      i.value = v[i.dataset.ayar];
+      i.placeholder = FIYAT_VARSAYILAN[i.dataset.ayar];   // boş bırakılırsa varsayılan kullanılır
+    });
+    $("#fKargo").value = shopierKargo() || "";
+  }
+  const yuvarla5 = (x) => Math.ceil(Math.round(x * 100) / 100 / 5) * 5;   // önce kuruşa (maliyet._yuvarla gibi)
+  function fiyatHesapla() {
+    const v = fiyatAyarOku();
+    const degisti = FIYAT_DUZENLENIR.some((k) => v[k] !== FIYAT_VARSAYILAN[k]);
+    $("#fAyarDurum").textContent = degisti ? "değiştirildi" : "varsayılan";
+    $("#fAyarDurum").className = degisti ? "rozet kotu" : "rozet";
+    const gram = Number($("#fGram").value) || 0;
+    const dakika = (Number($("#fSaat").value) || 0) * 60 + (Number($("#fDakika").value) || 0);
+    const kutu = $("#fiyatSonuc");
+    if (gram <= 0 || dakika <= 0) {
+      kutu.innerHTML = `<p class="muted" style="margin:0">Filament gramını ve baskı süresini gir; fiyat ve maliyet dökümü burada görünür.</p>`;
+      return;
+    }
+    const saat = dakika / 60;
+    const filament = gram * (1 + v.fire / 100) * v.filamentKg / 1000;
+    const elektrik = saat * v.saatMaliyet, amortisman = saat * v.amortisman;
+    const filamentFiyat = filament * v.carpan, sureFiyat = saat * v.saatUcreti;
+    const ham = filamentFiyat + sureFiyat + v.iscilik + v.ambalaj;
+    const fiyat = yuvarla5(Math.max(v.enDusuk, ham));
+    const maliyet = filament + elektrik + amortisman + v.iscilik + v.ambalaj;
+    const kar = fiyat - maliyet;
+    const kargo = shopierKargo();
+    const sh = shopierFiyat(fiyat, kargo);
+    const sureYazi = sure(Math.round(dakika));
+    const satir = (ad, aciklama, tutar, sinif = "") =>
+      `<tr class="${sinif}"><td>${ad}${aciklama ? `<br><span class="muted">${aciklama}</span>` : ""}</td><td class="sayi">${tutar}</td></tr>`;
+    kutu.innerHTML = `
+      <div class="kutular">
+        <div class="kutu vurgu"><span>Satış fiyatı (elden)</span><b>${tl(fiyat)}</b><small>kesinti ve kargo yok</small></div>
+        <div class="kutu"><span>Shopier'e yazılacak</span><b>${tl(sh.satis)}</b><small>kesinti ~${tl(sh.kesinti)}${kargo ? ` + kargo ${tl(kargo)}` : ", kargo alıcıdan"}</small></div>
+        <div class="kutu"><span>Kâr (elden)</span><b>${tl(kar)}</b><small>saatte ~${tl(kar / saat)}</small></div>
+      </div>
+      <table class="dokum">
+        ${satir("Filament", `${sayiYaz(gram)} g + %${sayiYaz(v.fire)} fire, ${sayiYaz(v.filamentKg)} TL/kg × ${sayiYaz(v.carpan)}`, kurus(filamentFiyat))}
+        ${satir("+ Baskı süresi", `${sureYazi} × ${sayiYaz(v.saatUcreti)} TL/saat`, kurus(sureFiyat))}
+        ${satir("+ İşçilik", "ürün başına", kurus(v.iscilik))}
+        ${satir("+ Ambalaj", "ürün başına", kurus(v.ambalaj))}
+        ${satir("Satış fiyatı", ham < v.enDusuk ? `en düşük fiyat ${tl(v.enDusuk)}` : `${kurus(ham)}, 5 TL'ye yukarı yuvarlandı`, tl(fiyat), "toplam")}
+      </table>
+      <p class="muted" style="margin:10px 0 0">Maliyet ${kurus(maliyet)}: filament ${kurus(filament)} + elektrik ve yıpranma ${kurus(elektrik)} + amortisman ${kurus(amortisman)} + işçilik ${kurus(v.iscilik)} + ambalaj ${kurus(v.ambalaj)}</p>`;
+  }
+  $("#fiyatFormu").addEventListener("submit", (e) => e.preventDefault());
+  ["#fGram", "#fSaat", "#fDakika"].forEach((s) => $(s).addEventListener("input", fiyatHesapla));
+  document.querySelectorAll("#fAyarlar [data-ayar]").forEach((i) => i.addEventListener("input", () => { fiyatAyarYaz(); fiyatHesapla(); }));
+  $("#fKargo").addEventListener("input", () => {
+    try { localStorage.setItem("shopierKargo", String(Math.max(0, Number($("#fKargo").value) || 0))); } catch (e) { /* yok say */ }
+    fiyatHesapla();
+  });
+  $("#fVarsayilan").addEventListener("click", () => {
+    try { localStorage.removeItem("fiyatAyar"); } catch (e) { /* yok say */ }
+    fiyatAyarDoldur(); fiyatHesapla();
+  });
 
   // ------------------------------------------------------------ başlat
   async function baslat() {

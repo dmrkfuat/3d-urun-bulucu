@@ -101,13 +101,25 @@ TREND_BONUS = 5
 
 # --- Maliyet tahmini (rapor ve panelde gösterilir) ---
 FILAMENT_TL_KG = 800        # 1 kg filament fiyatı
-SAAT_MALIYETI_TL = 3        # baskının 1 saati: elektrik (~0,1 kWh) + nozul/tabla yıpranması
+SAAT_MALIYETI_TL = 5        # baskının 1 saati: elektrik + nozul/tabla yıpranması
+AMORTISMAN_TL_SAAT = 5      # baskının 1 saati: yazıcının kendini ödemesi (yazıcı fiyatı ÷ beklenen ömür saati)
 FIRE_ORANI = 0.10           # hatalı baskı ve renk değişimi atığı için filamente eklenen pay
-# Önerilen satış fiyatı = maliyet × çarpan; çarpan maliyete göre kademelidir, pahalı ürün fazla pahalanmasın
-# ve satış sürsün. (maliyet eşiği TL, çarpan): maliyet eşik ve üstündeyse o çarpan kullanılır. Eşik geçilince
-# fiyat düşmez: önceki kademenin eşikteki fiyatı taban kalır (ör. maliyet 55 TL → 2,5 × 55 = 137,5 değil
-# 3 × 50 = 150; maliyet 60 TL'den sonra 2,5 × maliyet). Raporlarda maliyet ortancası ~40 TL (2026-12-08).
-FIYAT_KADEMELERI = ((0, 3.0), (50, 2.5))
+ISCILIK_TL = 100            # ürün başına: dilimleme, tabla hazırlığı, destek temizleme, son işlem
+AMBALAJ_TL = 50             # ürün başına: kutu/poşet, etiket, bant
+SAAT_UCRETI_TL = 50         # fiyata baskının her saati için eklenen ücret (elektrik, yıpranma, amortisman, emek)
+# Maliyet = filament + baskı saati × (saat maliyeti + amortisman) + işçilik + ambalaj (kâr hesabı için).
+# Önerilen satış fiyatı = filament maliyeti × çarpan + baskı saati × SAAT_UCRETI_TL + işçilik + ambalaj.
+# Süre, kullanıcının sipariş tablosundaki gibi düz saat ücretiyle fiyatlanır (tabloda 30 TL/saat işçilik/
+# yıpranma + 250 W × 4,5 TL/kWh ≈ 1,1 TL elektrik): eskiden süre maliyeti (8 TL/saat) çarpanla büyüyordu ve
+# uzun baskılar tablodan ucuz kalıyordu (kullanıcı kararı, 2026-12-19). Varsayılanları kullanıcı belirledi
+# (2026-12-21): işçilik 100, ambalaj 50, saat ücreti 50, filament çarpanı 2, elektrik + yıpranma 5 TL/saat.
+# 90 g / 6 saat: 79,2 × 2 + 6 × 50 + 100 + 50 = 608,4 → 610 TL (önceki ayarlar 350 TL'lik gerçek satışa
+# göreydi). Panelin "Fiyat" sekmesi (panel/uygulama.js, FIYAT_VARSAYILAN) aynı değerleri kullanır; burada
+# değişince orada da değişmeli (test denetler).
+# Filament maliyetinin çarpanı; kademeli de yazılabilir: (maliyet eşiği TL, çarpan), filament maliyeti eşik
+# ve üstündeyse o çarpan kullanılır. Eşik geçilince fiyat düşmez: önceki kademenin eşikteki fiyatı taban
+# kalır (ör. ((0, 3.0), (50, 2.5)) ile maliyet 55 TL → 2,5 × 55 = 137,5 değil 3 × 50 = 150).
+FIYAT_KADEMELERI = ((0, 2.0),)
 EN_DUSUK_FIYAT_TL = 50      # önerilen fiyat bunun altına inmez
 
 # Piyasaya göre fiyat: ürünün Türkiye'deki 3D baskı benzerlerinin en az PIYASA_EN_AZ_FIYATLI fiyatı

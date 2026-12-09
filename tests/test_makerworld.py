@@ -3,7 +3,7 @@ from datetime import date
 import httpx
 import pytest
 
-from urun_bulucu import puanlama
+from urun_bulucu import config, puanlama
 from urun_bulucu.kaynaklar.makerworld import MakerWorldHatasi, MakerWorldKaynak, urune_cevir
 
 from .ornek_veri import mw_tasarim, urun
@@ -87,7 +87,9 @@ def test_cok_adetli_tabla_parca_basina_hesaplanir():
     assert (u["print_time_min"], u["weight_g"], u["tabla_adedi"]) == (11, 3, 60)
     assert (u["tabla_suresi_dk"], u["tabla_gram"]) == (645, 171)
     assert u["filaments"] == [{"type": "PLA", "color": "#61C680", "grams": 1.6}]
-    assert u["cost_tl"] < 5 and u["price_tl"] == 50                     # tabla için 183 → 550 TL'ydi
+    # Parça başına üretim ~4 TL + işçilik ve ambalaj; tabla için üretim 183 TL, fiyat 550 TL'ydi
+    ek = config.ISCILIK_TL + config.AMBALAJ_TL
+    assert u["cost_tl"] - ek < 5 and u["price_tl"] - ek < 30
     from urun_bulucu import maliyet
     assert "bir tablada 60 adet basar (~10 sa 45 dk, 171 g)" in maliyet.yazi(u)
     # Tek parçalık profilde değişiklik yok

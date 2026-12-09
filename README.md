@@ -380,12 +380,22 @@ Scrapling'in gizli tarayıcı, bot korumasını aşma ve proxy özellikleri kull
 
 ### Maliyet tahmini
 
-`maliyet = gram × (1 + fire) × filament TL/kg ÷ 1000 + baskı saati × saat maliyeti`,
-`önerilen fiyat = maliyet × fiyat çarpanı` (en az `EN_DUSUK_FIYAT_TL`, 5 TL'ye yuvarlanır).
-Çarpan maliyete göre kademelidir (`FIYAT_KADEMELERI`): maliyet 50 TL'nin altındaysa ×3, üstündeyse ×2,5;
-eşik geçilince fiyat düşmez (maliyet 50–60 TL arası 150 TL'de kalır, sonra ×2,5 ile artar).
-Gram ve süre modelin P1S profilinden gelir. Varsayılanlar `config.py`'de: 800 TL/kg, saatlik 3 TL,
-%10 fire, en az 50 TL. Etsy/kargo ücreti ve işçilik dahil değildir.
+`filament maliyeti = gram × (1 + fire) × filament TL/kg ÷ 1000`,
+`önerilen fiyat = filament maliyeti × filament çarpanı + baskı saati × saat ücreti + işçilik + ambalaj`
+(en az `EN_DUSUK_FIYAT_TL`, 5 TL'ye yuvarlanır). Süre, sipariş tablosundaki gibi düz saat ücretiyle
+fiyatlanır (`SAAT_UCRETI_TL`, tabloda 30 TL/saat işçilik/yıpranma + ~1 TL elektrik): uzun baskı tablodan
+ucuz kalmaz. Kâr hesabı için `maliyet = filament + baskı saati × (saat maliyeti + amortisman) + işçilik +
+ambalaj`; elektrik/yıpranma ve amortisman fiyatı değil yalnızca kârı değiştirir.
+Gram ve süre modelin P1S profilinden gelir. Varsayılanlar `config.py`'de: 800 TL/kg, %10 fire, filament
+çarpanı 2 (`FIYAT_KADEMELERI`, kademeli de yazılabilir), saat ücreti 50 TL, ürün başına 100 TL işçilik +
+50 TL ambalaj, en az 50 TL; maliyette saatlik 5 TL elektrik ve yıpranma + 5 TL amortisman. Örnek:
+90 g / 6 saat → 79,2 × 2 + 6 × 50 + 100 + 50 = 608,4 → 610 TL. Etsy/Shopier kesintisi ve kargo dahil
+değildir.
+
+**Panelde fiyat hesaplama:** "Fiyat" sekmesinde gram ve baskı süresini girince fiyat, maliyet dökümü ve
+Shopier'e yazılacak fiyat görünür. "Hesap ayarları"ndan filament fiyatı, çarpan, saat ücreti, işçilik, ambalaj gibi
+değerler değiştirilebilir; değişiklik yalnızca o tarayıcıda saklanır. Varsayılanlar `config.py` ile aynıdır
+(`FIYAT_VARSAYILAN`, test denetler); günlük analizin fiyatı da değişsin istenirse `config.py` güncellenir.
 
 **Piyasaya göre fiyat:** ürün e-ticarette aranmışsa ve en az 2 fiyatlı **aynı ürün** bulunduysa
 önerilen fiyat `ortanca × 0,9` olur (rekabetçi), ama maliyetin 1,5 katının altına inmez

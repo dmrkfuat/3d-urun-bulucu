@@ -1,9 +1,11 @@
 """Baskı maliyeti, önerilen satış fiyatı ve saat başına kazanç tahmini.
 
 Kaba bir tahmindir: filament gramı ve baskı süresi MakerWorld'deki P1S profilinden gelir,
-fiyatlar config.py'deki ayarlardan. Etsy/kargo ücretleri ve işçilik dahil değildir.
+fiyatlar config.py'deki ayarlardan. Maliyet = filament + makine saati (elektrik, yıpranma, amortisman) +
+işçilik + ambalaj. Etsy/Shopier kesintisi ve kargo dahil değildir.
 
-Önerilen fiyat önce maliyetten (maliyet × kademeli çarpan, FIYAT_KADEMELERI) hesaplanır. Aynı ürünün
+Önerilen fiyat önce maliyetten hesaplanır: filament maliyeti × çarpan (FIYAT_KADEMELERI) + baskı saati ×
+saat ücreti (SAAT_UCRETI_TL) + işçilik + ambalaj. Aynı ürünün
 Türkiye'deki satış fiyatları biliniyorsa (e-ticaret araması) piyasaya göre fiyat kullanılır: ortancanın
 biraz altı, ama maliyetin en az PIYASA_EN_AZ_KAR_CARPANI katı. Aynı ürün Türkiye'de satılmıyorsa (ya da
 yeterli fiyatı yoksa) fiyat maliyetten, yani gram ve baskı süresinden hesaplanır; aynı tipteki farklı
@@ -30,9 +32,11 @@ def hesapla(gram: int | None, dakika: int | None) -> dict | None:
     dakika = dakika * DUZELTME.get("sure", 1.0)
     saat = dakika / 60
     filament = gram * (1 + config.FIRE_ORANI) * config.FILAMENT_TL_KG / 1000
-    makine = saat * config.SAAT_MALIYETI_TL
-    maliyet = filament + makine
-    fiyat = max(config.EN_DUSUK_FIYAT_TL, carpanli_fiyat(maliyet))
+    makine = saat * (config.SAAT_MALIYETI_TL + config.AMORTISMAN_TL_SAAT)
+    ek = config.ISCILIK_TL + config.AMBALAJ_TL
+    maliyet = filament + makine + ek
+    # Filament çarpanla, süre düz saat ücretiyle fiyatlanır; işçilik ve ambalaj olduğu gibi eklenir.
+    fiyat = max(config.EN_DUSUK_FIYAT_TL, carpanli_fiyat(filament) + saat * config.SAAT_UCRETI_TL + ek)
     fiyat = _yuvarla(fiyat)
     return {
         "maliyet_tl": round(maliyet, 1),

@@ -161,6 +161,28 @@
   .tablo-kap { overflow-x: auto; margin-bottom: 20px; }
   .katalogGorsel { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--chip); border: 1px solid var(--line); display: block; }
   h2 { font-size: 16px; margin: 20px 0 8px; }
+  /* Fiyat sekmesi */
+  .fiyatIzgara { display: grid; grid-template-columns: minmax(280px, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .fiyatIzgara { grid-template-columns: minmax(0, 1fr); } }
+  .fiyatKart { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; box-shadow: var(--shadow); }
+  .fiyatKart h2 { margin: 0 0 4px; }
+  .fiyatGiris { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
+  .fiyatGiris label { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; font-size: 13px; color: var(--muted); }
+  .fiyatGiris input { width: 100%; }
+  #fGram, #fSaat, #fDakika { font-size: 18px; font-weight: 600; }
+  .fiyatAyar { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .fiyatAyar .muted { margin: 10px 0 0; }
+  .fiyatAyar .ikincil { margin-top: 10px; }
+  #fiyatSonuc .kutular { margin-bottom: 14px; }
+  #fiyatSonuc .kutu { background: var(--chip); box-shadow: none; }
+  #fiyatSonuc .kutu.vurgu { background: var(--accent); }
+  #fiyatSonuc .kutu.vurgu span, #fiyatSonuc .kutu.vurgu b, #fiyatSonuc .kutu.vurgu small { color: var(--accent-ink); }
+  .dokum { border: 0; }
+  .dokum td { padding: 7px 4px; }
+  .dokum td.sayi { white-space: nowrap; }
+  .dokum tr.ara td { font-weight: 600; }
+  .dokum tr.toplam td { font-weight: 700; border-bottom: 0; font-size: 15px; }
+  .dokum .muted { font-weight: 400; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -190,6 +212,7 @@
           <button role="tab" data-sekme="plan" aria-selected="false" class="sekme">Üretim</button>
           <button role="tab" data-sekme="instagram" aria-selected="false" class="sekme">Instagram</button>
           <button role="tab" data-sekme="siparis" aria-selected="false" class="sekme">Siparişler</button>
+          <button role="tab" data-sekme="fiyat" aria-selected="false" class="sekme">Fiyat</button>
         </nav>
         <div class="flex items-center gap-2 shrink-0">
           <div id="bildirimKap" class="relative">
@@ -571,6 +594,38 @@
     </div>
 
     
+    <!-- Fiyat hesaplama: gram ve baskı süresinden satış fiyatı (formül config.py ile aynı) -->
+    <div id="fiyatSekmesi" hidden>
+      <div class="fiyatIzgara">
+        <form id="fiyatFormu" class="fiyatKart" autocomplete="off">
+          <h2>Fiyat hesapla</h2>
+          <p class="muted">Bambu Studio'da dilimledikten sonra görünen filament gramını ve baskı süresini gir.</p>
+          <div class="fiyatGiris">
+            <label>Filament (gram)<input type="number" id="fGram" min="0" step="any" inputmode="decimal" placeholder="ör. 90"></label>
+            <label>Süre (saat)<input type="number" id="fSaat" min="0" step="any" inputmode="decimal" placeholder="ör. 6"></label>
+            <label>Süre (dakika)<input type="number" id="fDakika" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          </div>
+          <details id="fAyarlar" class="fiyatAyar">
+            <summary>Hesap ayarları <span id="fAyarDurum" class="rozet"></span></summary>
+            <div class="fiyatGiris">
+              <label>Filament fiyatı (TL/kg)<input type="number" data-ayar="filamentKg" min="0" step="any"></label>
+              <label>Fire payı (%)<input type="number" data-ayar="fire" min="0" step="any"></label>
+              <label>Filament çarpanı (×)<input type="number" data-ayar="carpan" min="0" step="0.05"></label>
+              <label>Saat ücreti (TL/baskı saati)<input type="number" data-ayar="saatUcreti" min="0" step="any"></label>
+              <label>İşçilik (TL/ürün)<input type="number" data-ayar="iscilik" min="0" step="any"></label>
+              <label>Ambalaj (TL/ürün)<input type="number" data-ayar="ambalaj" min="0" step="any"></label>
+              <label>Elektrik + yıpranma (TL/saat, maliyet)<input type="number" data-ayar="saatMaliyet" min="0" step="any"></label>
+              <label>Yazıcı amortismanı (TL/saat, maliyet)<input type="number" data-ayar="amortisman" min="0" step="any"></label>
+              <label>Shopier kargosu (TL, sen ödersen)<input type="number" id="fKargo" min="0" step="any" placeholder="0"></label>
+            </div>
+            <p class="muted">Saat ücreti: baskının her saati için fiyata eklenen ücret (elektrik, yıpranma, amortisman ve emek dahil). Elektrik + yıpranma ve amortisman yalnızca maliyeti ve kârı değiştirir. İşçilik: dilimleme, tabla hazırlığı, destek temizleme, son işlem.</p>
+            <p class="muted">Değişiklikler yalnızca bu tarayıcıda saklanır; günlük analizin önerdiği fiyatlar varsayılanları kullanır.</p>
+            <button type="button" id="fVarsayilan" class="ikincil">Varsayılana dön</button>
+          </details>
+        </form>
+        <div id="fiyatSonuc" class="fiyatKart" aria-live="polite"></div>
+      </div>
+    </div>
   </section>
 
   <div id="durum" class="bos" hidden></div>

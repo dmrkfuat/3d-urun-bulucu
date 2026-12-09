@@ -1,4 +1,7 @@
+import json
+import re
 from datetime import date
+from pathlib import Path
 
 import httpx
 
@@ -17,16 +20,69 @@ def test_maliyet_hesabi(monkeypatch):
     monkeypatch.setattr(config, "SAAT_MALIYETI_TL", 3)
     monkeypatch.setattr(config, "FIRE_ORANI", 0.10)
     monkeypatch.setattr(config, "FIYAT_KADEMELERI", ((0, 3.0), (50, 2.5)))
+    monkeypatch.setattr(config, "SAAT_UCRETI_TL", 20)
     monkeypatch.setattr(config, "EN_DUSUK_FIYAT_TL", 50)
-    # 100 g, 2 saat: filament 100*1.1*0.8 = 88 TL, makine 6 TL → 94 TL; 50 TL üstü: 94 × 2,5 = 235
+    for ad in ("AMORTISMAN_TL_SAAT", "ISCILIK_TL", "AMBALAJ_TL"):
+        monkeypatch.setattr(config, ad, 0)
+    # 100 g, 2 saat: filament 100*1.1*0.8 = 88 TL (50 TL üstü: × 2,5 = 220) + 2 × 20 = 260; maliyet 88 + 6 = 94
     s = maliyet.hesapla(100, 120)
-    assert s == {"maliyet_tl": 94.0, "fiyat_tl": 235, "saatlik_kazanc_tl": 70.5}
-    # 30 g, 1 saat: 26,4 + 3 = 29,4 TL; 50 TL altı: × 3 = 88,2 → 90
-    assert maliyet.hesapla(30, 60)["fiyat_tl"] == 90
+    assert s == {"maliyet_tl": 94.0, "fiyat_tl": 260, "saatlik_kazanc_tl": 83.0}
+    # 30 g, 1 saat: filament 26,4 TL (50 TL altı: × 3 = 79,2) + 20 = 99,2 → 100
+    assert maliyet.hesapla(30, 60)["fiyat_tl"] == 100
     # Küçük parça: fiyat en düşük sınıra çekilir
     assert maliyet.hesapla(5, 20)["fiyat_tl"] == 50
     assert maliyet.hesapla(None, 60) is None
     assert maliyet.hesapla(20, None) is None
+
+
+def test_saat_ucreti_iscilik_ve_ambalaj(monkeypatch):
+    monkeypatch.setattr(config, "FILAMENT_TL_KG", 800)
+    monkeypatch.setattr(config, "SAAT_MALIYETI_TL", 3)
+    monkeypatch.setattr(config, "AMORTISMAN_TL_SAAT", 5)
+    monkeypatch.setattr(config, "FIRE_ORANI", 0.10)
+    monkeypatch.setattr(config, "ISCILIK_TL", 20)
+    monkeypatch.setattr(config, "AMBALAJ_TL", 12)
+    monkeypatch.setattr(config, "SAAT_UCRETI_TL", 31)
+    monkeypatch.setattr(config, "FIYAT_KADEMELERI", ((0, 1.65),))
+    monkeypatch.setattr(config, "EN_DUSUK_FIYAT_TL", 50)
+    # 90 g, 6 saat: filament 79,2 × 1,65 = 130,68 + 6 × 31 + işçilik 20 + ambalaj 12 = 348,68 → 350;
+    # maliyet 79,2 + 6 × (3 + 5) + 32 = 159,2
+    assert maliyet.hesapla(90, 360) == {"maliyet_tl": 159.2, "fiyat_tl": 350, "saatlik_kazanc_tl": 31.8}
+    # İşçilik ve ambalaj çarpanla büyümez: 10 TL fazla işçilik fiyatı tam 10 TL artırır
+    monkeypatch.setattr(config, "ISCILIK_TL", 30)
+    assert maliyet.hesapla(90, 360)["fiyat_tl"] == 360
+    monkeypatch.setattr(config, "ISCILIK_TL", 20)
+    # Küçük parça (6 g, 30 dk): 5,28 × 1,65 + 15,5 + 32 = 56,21 → 60
+    assert maliyet.hesapla(6, 30)["fiyat_tl"] == 60
+    # Uzun, az filamentli baskı süreden fiyatlanır (sipariş tablosu gibi saatte 31 TL): 10 g, 24 saat:
+    # 8,8 × 1,65 + 744 + 32 = 790,52 → 795 (tablo: 24 × 31,125 = 747)
+    assert maliyet.hesapla(10, 24 * 60)["fiyat_tl"] == 795
+    # Amortisman yalnızca maliyeti (kârı) değiştirir, fiyatı değil
+    monkeypatch.setattr(config, "AMORTISMAN_TL_SAAT", 10)
+    assert maliyet.hesapla(90, 360) == {"maliyet_tl": 189.2, "fiyat_tl": 350, "saatlik_kazanc_tl": 26.8}
+
+
+def test_varsayilan_ayarlar():
+    # Varsayılanları kullanıcı belirledi (2026-12-21): 90 g / 6 saat → 79,2 × 2 + 6 × 50 + 100 + 50 = 608,4 → 610.
+    # Ayarlar değişirse bu test bilerek güncellenmeli.
+    assert maliyet.hesapla(90, 360)["fiyat_tl"] == 610
+
+
+def test_panel_fiyat_varsayilanlari_config_ile_ayni():
+    # Panelin "Fiyat" sekmesi aynı formülü tarayıcıda hesaplar; varsayılanlar config.py'den kopyadır.
+    js = (Path(__file__).resolve().parents[1] / "panel" / "uygulama.js").read_text(encoding="utf-8")
+    eslesme = re.search(r"const FIYAT_VARSAYILAN = (\{.*?\});", js)
+    assert eslesme, "panel/uygulama.js içinde FIYAT_VARSAYILAN bulunamadı"
+    v = json.loads(eslesme.group(1))
+    assert v["filamentKg"] == config.FILAMENT_TL_KG
+    assert v["fire"] / 100 == config.FIRE_ORANI
+    assert v["saatMaliyet"] == config.SAAT_MALIYETI_TL
+    assert v["amortisman"] == config.AMORTISMAN_TL_SAAT
+    assert v["iscilik"] == config.ISCILIK_TL
+    assert v["ambalaj"] == config.AMBALAJ_TL
+    assert v["saatUcreti"] == config.SAAT_UCRETI_TL
+    assert ((0, v["carpan"]),) == tuple(sorted(config.FIYAT_KADEMELERI))
+    assert v["enDusuk"] == config.EN_DUSUK_FIYAT_TL
 
 
 def test_kademeli_carpan_esikte_fiyat_dusmez(monkeypatch):
