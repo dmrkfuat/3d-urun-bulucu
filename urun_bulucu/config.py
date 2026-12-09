@@ -115,7 +115,7 @@ EN_DUSUK_FIYAT_TL = 50      # önerilen fiyat bunun altına inmez
 # maliyetin PIYASA_EN_AZ_KAR_CARPANI katından aşağı inmez.
 PIYASA_FIYAT_ORANI = 0.9
 PIYASA_EN_AZ_KAR_CARPANI = 1.5
-PIYASA_EN_AZ_FIYATLI = 3
+PIYASA_EN_AZ_FIYATLI = 2    # kullanıcı kararı, 2026-12-09: 3'ten 2'ye indi (aynı ürünün 2 fiyatlı ilanı yeter)
 # Aynı ürün Türkiye'de satılmıyorsa fiyat maliyetten (gram ve süre, FIYAT_KADEMELERI) hesaplanır. Aynı
 # tipteki farklı ürünlerin fiyatları yalnızca bilgi olarak gösterilir, fiyata katılmaz (kullanıcı kararı,
 # 2026-12-09). Piyasa bonusu da yalnızca aynı ürün fiyatlarından verilir.

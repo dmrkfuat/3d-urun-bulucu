@@ -387,7 +387,7 @@ eşik geçilince fiyat düşmez (maliyet 50–60 TL arası 150 TL'de kalır, son
 Gram ve süre modelin P1S profilinden gelir. Varsayılanlar `config.py`'de: 800 TL/kg, saatlik 3 TL,
 %10 fire, en az 50 TL. Etsy/kargo ücreti ve işçilik dahil değildir.
 
-**Piyasaya göre fiyat:** ürün e-ticarette aranmışsa ve en az 3 fiyatlı **aynı ürün** bulunduysa
+**Piyasaya göre fiyat:** ürün e-ticarette aranmışsa ve en az 2 fiyatlı **aynı ürün** bulunduysa
 önerilen fiyat `ortanca × 0,9` olur (rekabetçi), ama maliyetin 1,5 katının altına inmez
 (`PIYASA_FIYAT_ORANI`, `PIYASA_EN_AZ_KAR_CARPANI`). Raporda maliyete göre fiyat da yazılır.
 Aynı ürün Türkiye'de satılmıyorsa fiyat maliyetten (gram ve süre) hesaplanır; aynı kategorideki farklı

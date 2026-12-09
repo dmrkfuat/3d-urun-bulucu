@@ -224,7 +224,10 @@ def test_piyasa_fiyati_maliyetin_altina_inmez_ve_az_veride_uygulanmaz():
     maliyet.piyasaya_uygula([u], {1: _pazar_kaydi([200, 250, 300])})
     assert u["price_tl"] == 570                                          # 380 × 1,5
     v = urun(2, "X", 10, 100, print_time_min=60, weight_g=20, cost_tl=20.6, price_tl=65, hourly_profit_tl=44.4)
-    assert maliyet.piyasaya_uygula([v], {2: _pazar_kaydi([300, 400])}) == [] and v["price_tl"] == 65
+    assert maliyet.piyasaya_uygula([v], {2: _pazar_kaydi([300])}) == [] and v["price_tl"] == 65   # tek fiyat yetmez
+    w = urun(3, "Y", 10, 100, print_time_min=60, weight_g=20, cost_tl=20.6, price_tl=65, hourly_profit_tl=44.4)
+    maliyet.piyasaya_uygula([w], {3: _pazar_kaydi([300, 400])})
+    assert w["price_tl"] == 315 and w["piyasa"]["fiyatli"] == 2          # 2 fiyat yeter: ortanca 350 × 0,9
 
 
 def test_satis_puani_ve_piyasa_bonusu():
