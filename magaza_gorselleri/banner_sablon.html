@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: #060918; }
+  #b { position: relative; overflow: hidden; font-family: Bahnschrift, 'Segoe UI', sans-serif;
+       background:
+         radial-gradient(55% 150% at 10% 45%, rgba(168, 85, 247, .42), transparent 70%),
+         radial-gradient(55% 150% at 90% 45%, rgba(34, 211, 238, .32), transparent 70%),
+         linear-gradient(180deg, #0b1030, #060918); }
+  .izgara { position: absolute; inset: 0;
+            background-image: linear-gradient(rgba(130, 150, 255, .07) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(130, 150, 255, .07) 1px, transparent 1px); }
+  .yazi { position: absolute; left: 0; right: 0; text-align: center; white-space: nowrap; line-height: 1;
+          transform: translateY(-50%); }
+  .t1 { font-weight: 700; letter-spacing: .08em;
+        background: linear-gradient(90deg, #3fe3f6, #8590ff 48%, #dc62f7);
+        -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .t1sar { position: absolute; left: 0; right: 0; }
+  .t2 { font-weight: 600; letter-spacing: .22em; color: #7df0e6; }
+  svg { position: absolute; inset: 0; }
+</style>
+</head>
+<body>
+<div id="b"><div class="izgara"></div><svg id="s"></svg><div class="t1sar" id="t1sar"><div class="yazi t1" id="t1"></div></div><div class="yazi t2" id="t2"></div></div>
+<script>
+const p = new URLSearchParams(location.search);
+const tur = p.get('v') || 'yilbasi';          // yilbasi | marka
+const boy = p.get('b') || 'masaustu';         // masaustu | mobil
+const D = {
+  masaustu: { w: 1920, h: 200, t1: 58, y1: 78, t2: 23, y2: 141, izgara: 40 },   // Shopier: 1920x200
+  mobil:    { w: 1200, h: 300, t1: 58, y1: 70, t2: 32, y2: 134, izgara: 30 },   // Shopier: 400x100 (3 katı)
+}[boy];
+const METIN = {
+  yilbasi: { t1: 'YILBAŞI HEDİYELERİ HAZIR',
+             masaustu: '3D BASKI · SİPARİŞE ÖZEL ÜRETİM · İSTEDİĞİNİZ RENKTE', mobil: '3D BASKI · SİPARİŞE ÖZEL ÜRETİM' },
+  marka:   { t1: '3D BASKI HEDİYELİK VE DEKOR',
+             masaustu: 'SİPARİŞE ÖZEL ÜRETİM · İSTEDİĞİNİZ RENKTE', mobil: 'SİPARİŞE ÖZEL · İSTEDİĞİNİZ RENKTE' },
+}[tur];
+
+const b = document.getElementById('b');
+b.style.width = D.w + 'px'; b.style.height = D.h + 'px';
+document.querySelector('.izgara').style.backgroundSize = D.izgara + 'px ' + D.izgara + 'px';
+const t1 = document.getElementById('t1'), t2 = document.getElementById('t2'), sar = document.getElementById('t1sar');
+t1.textContent = METIN.t1; t1.style.fontSize = D.t1 + 'px';
+if (tur === 'marka') t1.style.fontSize = '52px';
+sar.style.top = D.y1 + 'px'; sar.style.filter = `drop-shadow(0 0 ${D.t1 / 6}px rgba(140, 120, 255, .8))`;
+t2.textContent = METIN[boy]; t2.style.fontSize = D.t2 + 'px'; t2.style.top = D.y2 + 'px';
+t2.style.textShadow = `0 0 ${D.t2 / 3}px rgba(45, 212, 191, .7)`;
+
+// --- neon çizimler ---
+const NS = 'http://www.w3.org/2000/svg';
+const s = document.getElementById('s');
+s.setAttribute('width', D.w); s.setAttribute('height', D.h); s.setAttribute('viewBox', `${boy === 'mobil' ? -15 : 0} 0 ${D.w} ${D.h}`);   // mobil çizimler 1170 genişliğe göre
+s.innerHTML = `<defs>
+  <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3fe3f6"/><stop offset="1" stop-color="#dc62f7"/></linearGradient>
+  <filter id="isik" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="a"/><feMerge><feMergeNode in="a"/><feMergeNode in="a"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>`;
+function ekle(d, x, y, o, kalin, renk, dolgu) {
+  const e = document.createElementNS(NS, 'path');
+  e.setAttribute('d', d); e.setAttribute('transform', `translate(${x} ${y}) scale(${o})`);
+  e.setAttribute('fill', dolgu || 'none'); e.setAttribute('stroke', renk || 'url(#g)');
+  e.setAttribute('stroke-width', (kalin || 5) / o); e.setAttribute('stroke-linecap', 'round'); e.setAttribute('stroke-linejoin', 'round');
+  e.setAttribute('filter', 'url(#isik)'); s.appendChild(e); return e;
+}
+// 100 birim yüksekliğinde çam ağacı (tepe 0,0)
+const AGAC = 'M0 0 L-22 30 L-10 30 L-34 60 L-18 60 L-44 92 L44 92 L18 60 L34 60 L10 30 L22 30 Z M-7 92 L-7 108 L7 108 L7 92';
+const YILDIZ = 'M0 -12 L3 -3 L12 0 L3 3 L0 12 L-3 3 L-12 0 L-3 -3 Z';
+function kar(x, y, o, renk) {                        // altı kollu kar tanesi, yarıçap 20
+  let d = '';
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3, c = Math.cos(a), n = Math.sin(a);
+    const pt = (r, da) => [(r * Math.cos(a + da)).toFixed(1), (r * Math.sin(a + da)).toFixed(1)];
+    d += `M0 0 L${(20 * c).toFixed(1)} ${(20 * n).toFixed(1)} `;
+    const [mx, my] = [(12 * c).toFixed(1), (12 * n).toFixed(1)];
+    d += `M${mx} ${my} L${pt(18, .3).join(' ')} M${mx} ${my} L${pt(18, -.3).join(' ')} `;
+  }
+  ekle(d, x, y, o, 3.2, renk);
+}
+const HEDIYE = 'M-30 -10 H30 V34 H-30 Z M-36 -26 H36 V-10 H-36 Z M0 -26 V34 M0 -26 C-10 -48 -34 -40 -18 -26 M0 -26 C10 -48 34 -40 18 -26';
+// baskı kafası (altıgen içinde nozzle), 100 birim
+const ALTIGEN = 'M0 -50 L43 -25 L43 25 L0 50 L-43 25 L-43 -25 Z';
+const NOZUL = 'M-16 -22 H16 V-2 H-16 Z M-10 -2 L0 20 L10 -2 M-24 30 H24 M-18 38 H18';
+const KATMAN = 'M-40 0 H40 M-34 10 H34 M-40 20 H40 M-30 30 H30';
+const CYAN = '#56e8f5', MOR = '#c26bf7';
+const yildiz = (x, y, o) => ekle(YILDIZ, x, y, o, 1, '#ffffff', '#ffffff');
+
+if (boy === 'masaustu') {
+  const W = D.w;
+  const cift = (f) => { f(x => x, CYAN, MOR); f(x => W - x, MOR, CYAN); };      // sol ve sağ, aynalı
+  if (tur === 'yilbasi') {
+    cift((x, a, b) => {
+      ekle(AGAC, x(395), 34, 1.25, 4.5); yildiz(x(395), 26, 1.0);
+      ekle(AGAC, x(292), 72, 0.85, 3.5, b);
+      ekle(HEDIYE, x(188), 142, 0.9, 3.5, a);
+      kar(x(335), 38, 0.9, a); kar(x(225), 52, 0.8, b); kar(x(95), 48, 1.0, a); kar(x(60), 150, 0.8, b);
+      kar(x(120), 105, 0.6, a); kar(x(560), 177, 0.6, b);
+      yildiz(x(700), 24, 0.7); yildiz(x(820), 181, 0.7);
+    });
+  } else {
+    cift((x, a, b) => {
+      ekle(ALTIGEN, x(395), 100, 1.3, 4.5); ekle(NOZUL, x(395), 92, 1.3, 4.5); yildiz(x(395), 131, 1.0);
+      ekle(KATMAN, x(232), 84, 1.3, 3.5, b);
+      ekle(ALTIGEN, x(105), 58, 0.5, 3, b); ekle(ALTIGEN, x(175), 160, 0.4, 3, a);
+      yildiz(x(700), 24, 0.7); yildiz(x(820), 181, 0.7); yildiz(x(560), 177, 0.6);
+    });
+  }
+} else {
+  if (tur === 'yilbasi') {
+    ekle(AGAC, 70, 22, 0.95, 4.5); yildiz(70, 15, 0.9);
+    ekle(AGAC, 1100, 22, 0.95, 4.5); yildiz(1100, 15, 0.9);
+    ekle(AGAC, 985, 186, 0.8, 4, MOR); ekle(HEDIYE, 1095, 240, 0.95, 4, CYAN); ekle(HEDIYE, 870, 252, 0.7, 3.5, MOR);
+    kar(450, 225, 1.0, CYAN); kar(585, 258, 0.75, MOR); kar(700, 212, 0.9, MOR); kar(785, 262, 0.7, CYAN);
+    yildiz(520, 196, 0.8); yildiz(640, 240, 0.7); yildiz(1160, 180, 0.8); yildiz(380, 262, 0.7);
+  } else {
+    ekle(ALTIGEN, 72, 70, 0.95, 4.5); ekle(NOZUL, 72, 65, 0.95, 4.5); yildiz(72, 93, 0.9);
+    ekle(ALTIGEN, 1098, 70, 0.95, 4.5); ekle(NOZUL, 1098, 65, 0.95, 4.5); yildiz(1098, 93, 0.9);
+    ekle(KATMAN, 1040, 212, 1.3, 4, CYAN); ekle(ALTIGEN, 880, 232, 0.6, 3.5, MOR); ekle(KATMAN, 700, 222, 1.0, 3.5, MOR);
+    ekle(ALTIGEN, 540, 236, 0.5, 3, CYAN); yildiz(450, 210, 0.8); yildiz(620, 262, 0.7); yildiz(790, 196, 0.7); yildiz(1160, 180, 0.8);
+  }
+}
+</script>
+</body>
+</html>
