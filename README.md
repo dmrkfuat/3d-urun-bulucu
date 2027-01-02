@@ -395,6 +395,26 @@ baskının adından plandaki ürünü tanır, "bastım" işaretini koyar ve time
 Taslak panelde Instagram sekmesinde onay bekler ("Onayla ve planla"); kanca yazısı ve son kart paylaşım
 sırasında eklenir. Bunun için Supabase'te `supabase/guncelleme_2027-01-02_urun_hatti.sql` bir kez çalıştırılır.
 
+### Üç ayrı ölçü, Trendyol kanıtı, elle model sorgusu, sipariş aktarımı
+
+- **Üç ölçü.** Sıralama toplam puanla yapılır; kartta ayrıca `talep · kâr · içerik` (0-100) görünür
+  (`puanlama.olculer`). Talep `?` ise Türkiye'de henüz aranmamıştır; çok izlenen ama satılmayan ürün
+  içerik puanı yüksek, talep puanı 0 olarak ayırt edilir.
+- **Trendyol kanıtı.** Haftalık Trendyol analizi, en çok satan ürünlere görselle eşleşen MakerWorld modelini
+  ürün satırına yazar (`trendyol_products.eslesmeler`; `supabase/guncelleme_2027-01-03_trendyol_eslesme.sql`).
+  Günlük analiz bunu pazar keşfi kanıtıyla birleştirir (`kesif.trendyol_kanitlari`, `kesif.kanit_birlestir`):
+  değerlendirmesi artan ya da en az 2 ilanı olan model talep kapısından geçer; en az 2 fiyat varsa ortancası
+  fiyat tavanına girer.
+- **Elle model sorgusu.** Panel → Fiyat → "Model sor": ürün adı (Türkçe ya da İngilizce) yazılır; ücretsiz
+  MakerWorld modelleri, tek formülle fiyat ve Türkiye'deki 3D baskı ilanları gelir
+  (`urun_bulucu/sorgu.py`, `supabase/guncelleme_2027-01-03_model_sorgusu.sql`). Sorguyu açıksa yazıcı köprüsü
+  (20 saniyede bir), değilse Instagram görevi cevaplar; her sorgu 1 arama hakkı harcar. Komut satırından:
+  `python -m urun_bulucu.sorgu "kedi saksı"`. Fotoğrafla sorgu yoktur.
+- **Sipariş aktarımı.** Sipariş e-tablosu CSV olarak indirilip salt okunur aktarılır; e-tabloya dokunulmaz,
+  müşteri bilgisi aktarılmaz: `python -m urun_bulucu.siparis_aktar siparisler.csv` (önizleme), sonra `--yaz`.
+  Katalogdaki tek bir ürünle eşleşen sipariş ürüne bağlanır; eşleşmeyen, adından tahmin edilen kategoriye
+  sayılır (`siparis.kategori_tahmini`) ve o kategorideki ürünlere satış bonusu verir.
+
 ### Zamanlama
 
 GitHub'ın zamanlayıcısı bu depoda saatlerce gecikebiliyor. Bu yüzden günlük analiz 19:37, 21:37 ve 23:37'de

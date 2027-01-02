@@ -142,7 +142,7 @@
   const SEKME_YUKLE = { liste: () => kartlariCiz(), tum: () => tumYukle(), plan: () => planYukle(),
                         tasarimci: () => tasarimciYukle(), performans: () => performansYukle(),
                         kesif: () => kesifYukle(), instagram: () => igYukle(), siparis: () => siparisYukle(),
-                        fiyat: () => { $("#fKargo").value = shopierKargo() || ""; fiyatHesapla(); } };
+                        fiyat: () => { $("#fKargo").value = shopierKargo() || ""; fiyatHesapla(); sorguYukle(); } };
   const DIGER_SEKMELER = ["performans", "tasarimci"];
   const digerKapat = () => { $("#digerMenu").hidden = true; $("#digerDugme").setAttribute("aria-expanded", "false"); };
   function sekmeAc(ad) {
@@ -319,10 +319,12 @@
     // Ürün hattı kapıları (günlük analiz yazar): talep kanıtı, gerçek lisans sınıfı, piyasa tabanı ve tavanı.
     const gercekLisans = d.lisans_sinifi && d.lisans_sinifi !== "ticari_serbest" ? LISANS_GERCEK[d.lisans_sinifi] : null;
     const pb = d.piyasa_bilgisi;
+    const ol = d.olculer;
     const cipler = [
+      ol ? cip(`talep ${ol.talep == null ? "?" : ol.talep} · kâr ${ol.kar} · içerik ${ol.icerik}`, "Üç ayrı ölçü (0-100). Talep: Türkiye'de satılıyor mu (? = henüz aranmadı). Kâr: saatlik kazanç, parça kârı ve fiyat aralığı. İçerik: popülerlik, artış ve görsel çekicilik.") : "",
       d.talep === "var" ? cip("🇹🇷 talep var", d.turkiye || "Türkiye'de satıldığı doğrulandı") : "",
       d.talep === "bekliyor" ? cip("talep kanıtı bekliyor", "Türkiye'de satılıp satılmadığı henüz aranmadı; kanıtlı ürün yetmediği için listede") : "",
-      pb && pb.taban != null ? cip(`taban ${tl(pb.taban)} · tavan ${tl(pb.tavan)}`, `Taban: maliyetin kârlı alt sınırı. Tavan: ${pb.kaynak === "kesif" ? "pazar keşfindeki" : "Türkiye'deki aynı ürün"} ilanlarının ortancasının biraz altı (${tl(pb.medyan)}).`) : "",
+      pb && pb.taban != null ? cip(`taban ${tl(pb.taban)} · tavan ${tl(pb.tavan)}`, `Taban: maliyetin kârlı alt sınırı. Tavan: ${pb.kaynak === "kesif" ? "pazar keşfindeki" : pb.kaynak === "trendyol" ? "Trendyol'daki" : "Türkiye'deki aynı ürün"} ilanlarının ortancasının biraz altı (${tl(pb.medyan)}).`) : "",
       gercekLisans ? cip(`lisans: ${gercekLisans[0]}`, gercekLisans[1]) : "",
       d.satis_bonusu ? cip(`💰 sattın +${d.satis_bonusu}`, d.satis_gecmisi) : "",
       d.instagram_bonusu ? cip(`📸 IG ${d.instagram_bonusu > 0 ? "+" : ""}${d.instagram_bonusu}`, d.instagram) : "",
@@ -2128,6 +2130,65 @@
   $("#fKargo").addEventListener("input", () => {
     try { localStorage.setItem("shopierKargo", String(Math.max(0, Number($("#fKargo").value) || 0))); } catch (e) { /* yok say */ }
     fiyatHesapla();
+  });
+
+  // ------------------------------------------------------------ elle model sorgusu
+  // Sorgu model_sorgulari tablosuna 'bekliyor' yazılır; sunucu (sorgu.py) cevabı aynı satıra yazar. Bekleyen
+  // sorgu varken liste 5 saniyede bir yenilenir.
+  const httpsMi = (u) => /^https:\/\//i.test(String(u || ""));
+  const LISANS_KISA = { ticari_serbest: "ticari kullanıma açık", nc_sadece_icerik: "ticari kullanım kapalı (NC)", kontrol_et: "lisansı kontrol et" };
+  let sorguZamanlayici = null;
+  function sorguModelHtml(m) {
+    const fiyat = m.price_tl == null ? "fiyat hesaplanamadı (gram ya da süre yok)"
+      : `maliyet ${tl(m.cost_tl)} · <b style="display:inline">fiyat ${tl(m.piyasa_fiyati_tl ?? m.price_tl)}</b>`
+        + (m.piyasa_fiyati_tl != null ? ` (taban ${tl(m.taban_tl)} · tavan ${tl(m.tavan_tl)}; maliyete göre ${tl(m.price_tl)})` : "")
+        + (m.fiyat_kapisi === false ? " · <b style=\"display:inline\">piyasa fiyatı kârlı tabanın altında</b>" : "");
+    const olcu = [m.weight_g ? `${Math.round(m.weight_g)} g` : "", m.print_time_min ? sure(m.print_time_min) : "", m.color_count > 1 ? `${m.color_count} renk` : "",
+      m.downloads != null ? `${Number(m.downloads).toLocaleString("tr-TR")} indirme` : ""].filter(Boolean).join(" · ");
+    const uyari = [m.eslesme === "isim" ? "" : "benzer model (adı tam uymuyor)", LISANS_KISA[m.lisans_sinifi] || "",
+      (m.marka || []).length ? `marka/karakter: ${esc(m.marka.join(", "))}` : ""].filter(Boolean).join(" · ");
+    const ad = httpsMi(m.url) ? `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.name)}</a>` : esc(m.name);
+    return `<div class="sorguModel">${httpsMi(m.image_url) ? `<img src="${esc(m.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "<span></span>"}
+      <div><b>${ad}</b><span class="muted">${esc(olcu)}</span><br>${fiyat}${uyari ? `<br><span class="muted">${uyari}</span>` : ""}</div></div>`;
+  }
+  function sorguHtml(s) {
+    const sil = `<button type="button" class="ikincil" data-sorgu-sil="${s.id}">Sil</button>`;
+    const baslik = (ek) => `<h3><span>${esc(s.sorgu)} ${ek}</span>${sil}</h3>`;
+    if (s.durum === "bekliyor" || s.durum === "isleniyor") return `<div class="sorguSonuc">${baslik('<span class="muted">· aranıyor…</span>')}</div>`;
+    if (s.durum === "hata") return `<div class="sorguSonuc">${baslik("")}<p class="muted">Cevaplanamadı: ${esc(s.hata || "bilinmeyen hata")}</p></div>`;
+    const c = s.sonuc || {}, p = c.piyasa || {};
+    const piyasa = c.tr_sorgu == null ? "" : `<p style="margin:8px 0 0"><b>Türkiye'de:</b> ${p.ilan || 0} 3D baskı ilanı`
+      + (p.ayni ? `, ${p.ayni} tanesi aynı ürün` : "") + (p.medyan_ayni != null ? ` (ortanca ${tl(p.medyan_ayni)})` : p.medyan_ilan != null ? ` (bütün ilanların ortancası ${tl(p.medyan_ilan)})` : "")
+      + ` <span class="muted">· arama: ${esc(c.tr_sorgu)}</span></p>`;
+    const ilanlar = (c.ilanlar || []).filter((r) => httpsMi(r.link)).map((r) =>
+      `<li><a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${esc(r.title || r.site)}</a> · ${esc(r.site || "")}${r.price != null ? ` · ${tl(r.price)}` : ""}${r.birebir ? " · aynı ürün" : ""}</li>`).join("");
+    return `<div class="sorguSonuc">${baslik(c.mw_sorgu ? `<span class="muted">· MakerWorld: ${esc(c.mw_sorgu)}</span>` : "")}
+      ${(c.modeller || []).map(sorguModelHtml).join("")}${piyasa}${ilanlar ? `<ul class="sorguIlan">${ilanlar}</ul>` : ""}
+      ${(c.notlar || []).map((n) => `<p class="muted" style="margin:6px 0 0">${esc(n)}</p>`).join("")}</div>`;
+  }
+  async function sorguYukle() {
+    clearTimeout(sorguZamanlayici);
+    const { data, error } = await sb.from("model_sorgulari").select("*").order("id", { ascending: false }).limit(8);
+    const kutu = $("#sorguListe");
+    if (error) { kutu.innerHTML = `<p class="muted">Sorgular okunamadı. Supabase'te <code>supabase/guncelleme_2027-01-03_model_sorgusu.sql</code> çalıştırıldı mı?</p>`; return; }
+    kutu.innerHTML = (data || []).map(sorguHtml).join("");
+    kutu.querySelectorAll("[data-sorgu-sil]").forEach((d) => d.addEventListener("click", async () => {
+      d.disabled = true;
+      await sb.from("model_sorgulari").delete().eq("id", Number(d.dataset.sorguSil));
+      sorguYukle();
+    }));
+    if ((data || []).some((s) => s.durum === "bekliyor" || s.durum === "isleniyor") && !$("#fiyatSekmesi").hidden) sorguZamanlayici = setTimeout(sorguYukle, 5000);
+  }
+  $("#sorguFormu").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const metin = $("#sorguMetin").value.replace(/\s+/g, " ").trim();
+    if (metin.length < 2) return;
+    $("#sorguGonder").disabled = true;
+    const { error } = await sb.from("model_sorgulari").insert({ sorgu: metin.slice(0, 120) });
+    $("#sorguGonder").disabled = false;
+    if (error) { $("#sorguListe").innerHTML = `<p class="muted">Sorgu kaydedilemedi: ${esc(error.message)}</p>`; return; }
+    $("#sorguMetin").value = "";
+    sorguYukle();
   });
 
   // ------------------------------------------------------------ başlat

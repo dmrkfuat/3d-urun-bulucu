@@ -74,6 +74,10 @@ begin
       or exists (select 1 from public.instagram_posts where status = 'isleniyor')
       or exists (select 1 from public.shopier_urunler where status = 'bekliyor')
     into is_var;
+  -- Panelden sorulan model sorgusu (guncelleme_2027-01-03_model_sorgusu.sql çalıştırıldıysa).
+  if not is_var and to_regclass('public.model_sorgulari') is not null then
+    execute 'select exists (select 1 from public.model_sorgulari where durum = ''bekliyor'')' into is_var;
+  end if;
   if not is_var then
     return 'is yok';
   end if;

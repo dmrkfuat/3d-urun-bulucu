@@ -239,3 +239,64 @@ def test_is_akislari_saat_basinda_calismaz_ve_yedekli():
     sql = (config.KOK / "supabase/guncelleme_2027-01-02_zamanlayici.sql").read_text(encoding="utf-8")
     assert "instagram.yml" in sql and "gunluk.yml" in sql and '"yoksa": "true"' in sql
     assert not re.search(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}", sql)   # token dosyada olmamalı
+
+
+# ------------------------------------------------------------------ Trendyol kanıtı
+def _ty(tarih, urun_id, fiyat, degerlendirme, eslesmeler=None, ad="3D Baskı Kedi Saksı"):
+    return {"tarih": tarih, "urun_id": urun_id, "ad": ad, "fiyat": fiyat, "degerlendirme": degerlendirme,
+            "eslesmeler": eslesmeler}
+
+
+def test_trendyol_kaniti_gorsel_eslesmeden_cikar():
+    from urun_bulucu import kesif
+    satirlar = [
+        _ty("2026-12-20", 1, 200, 10, [{"external_id": "555", "eslesme": "görsel"}]),
+        _ty("2026-12-27", 1, 220, 18),                       # sonraki okumada eşleşme yok: eskisi geçerli
+        _ty("2026-12-27", 2, 180, 5, [{"external_id": "555", "eslesme": "görsel"}]),
+        _ty("2026-12-27", 3, 90, 40, [{"external_id": "777", "eslesme": "isim"}]),   # isimle eşleşme sayılmaz
+    ]
+    k = kesif.trendyol_kanitlari(satirlar)
+    assert set(k) == {"555"}
+    assert k["555"]["ilan_sayisi"] == 2 and k["555"]["medyan"] == 200 and k["555"]["artan"] == 8
+    assert k["555"]["kaynak"] == "trendyol"
+
+
+def test_trendyol_kaniti_talep_ve_fiyata_girer():
+    from urun_bulucu import kesif, maliyet, tr_kontrol
+    tek = {"555": {"ad": "Kedi Saksı", "ilan_sayisi": 1, "medyan": 300.0, "artan": 6, "kaynak": "trendyol"}}
+    u = {"id": 1, "external_id": "555", "name": "Cat Planter", "cost_tl": 40.0, "price_tl": 120, "print_time_min": 120}
+    tr_kontrol.isaretle([u], {}, None, tek)
+    assert u["tr_satista"] is True and "Trendyol" in u["tr_kontrol"]      # tek ilan ama değerlendirmesi artıyor
+    assert maliyet.piyasaya_uygula([u], {}, tek) == []                    # tek fiyat fiyatı değiştirmez
+    iki = {"555": {**tek["555"], "ilan_sayisi": 2}}
+    assert maliyet.piyasaya_uygula([u], {}, iki) and u["piyasa"]["kaynak"] == "trendyol"
+    assert u["price_tl"] == 270
+    # keşif ve Trendyol birleşince çok ilanlı olan kalır, artış taşınır
+    b = kesif.kanit_birlestir({"555": {"ad": "k", "ilan_sayisi": 4, "medyan": 250.0}}, tek)
+    assert b["555"]["ilan_sayisi"] == 4 and b["555"]["artan"] == 6
+
+
+def test_trendyol_eslesmesi_sqlite_saklanir(tmp_path):
+    from urun_bulucu import db
+    depo = db.SqliteDepo(tmp_path / "t.db")
+    depo.ty_kaydet([{**_ty("2026-12-27", 1, 200, 10, [{"external_id": "555", "eslesme": "görsel"}]), "url": "u"},
+                    {**_ty("2026-12-27", 2, 100, 1), "url": "u"}])
+    satirlar = depo.ty_gecmis("2026-12-01")
+    assert satirlar[0]["eslesmeler"] == [{"external_id": "555", "eslesme": "görsel"}]
+    assert satirlar[1]["eslesmeler"] is None
+
+
+def test_uc_olcu_ayri_yazilir():
+    from datetime import date
+    from urun_bulucu import puanlama
+    temel = {"source_id": "makerworld", "likes": 100, "downloads": 500, "features": [], "name": "Vase",
+             "cost_tl": 30.0, "price_tl": 90, "hourly_profit_tl": 60.0, "print_time_min": 60}
+    satilan = {**temel, "id": 1, "tr_satista": True, "piyasa": {"medyan": 200, "satis_sonucu": 3}}
+    bilinmeyen = {**temel, "id": 2, "tr_satista": None}
+    satilmayan = {**temel, "id": 3, "tr_satista": False}
+    puanlama.puanla([satilan, bilinmeyen, satilmayan], {}, date(2027, 1, 2))
+    assert satilan["score_detail"]["olculer"]["talep"] == 80
+    assert bilinmeyen["score_detail"]["olculer"]["talep"] is None
+    assert satilmayan["score_detail"]["olculer"]["talep"] == 0
+    o = satilan["score_detail"]["olculer"]
+    assert 0 <= o["kar"] <= 100 and 0 <= o["icerik"] <= 100

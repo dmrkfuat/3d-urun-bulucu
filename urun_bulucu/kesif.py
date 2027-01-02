@@ -662,6 +662,49 @@ def model_kanitlari(satirlar: list[dict]) -> dict[str, dict]:
     return sonuc
 
 
+def trendyol_kanitlari(satirlar: list[dict]) -> dict[str, dict]:
+    """{MakerWorld model numarası: Trendyol kanıtı}. `satirlar` haftalık Trendyol okumalarıdır (db.ty_gecmis,
+    eskiden yeniye). Bir Trendyol ürünü bir modelle GÖRSELLE eşleştiyse o model için: aynı modeli satan
+    Trendyol ürünü sayısı (ilan_sayisi), son fiyatlarının ortancası (medyan) ve izlenen süredeki değerlendirme
+    artışı (artan; satışın açık işareti). İsimle eşleşenler sayılmaz (model_kanitlari ile aynı karar)."""
+    ilk: dict[int, dict] = {}
+    son: dict[int, dict] = {}
+    modeller: dict[int, set[str]] = {}
+    for r in satirlar:
+        uid = int(r["urun_id"])
+        ilk.setdefault(uid, r)
+        son[uid] = r
+        for e in r.get("eslesmeler") or []:
+            if e.get("eslesme") == "görsel" and e.get("external_id"):
+                modeller.setdefault(uid, set()).add(str(e["external_id"]))
+    gruplar: dict[str, list[int]] = {}
+    for uid, idler in modeller.items():
+        for mid in idler:
+            gruplar.setdefault(mid, []).append(uid)
+    sonuc: dict[str, dict] = {}
+    for mid, uidler in gruplar.items():
+        fiyatlar = [float(son[u]["fiyat"]) for u in uidler if son[u].get("fiyat")]
+        artan = sum(max(0, int(son[u].get("degerlendirme") or 0) - int(ilk[u].get("degerlendirme") or 0))
+                    for u in uidler)
+        en_cok = max(uidler, key=lambda u: int(son[u].get("degerlendirme") or 0))
+        sonuc[mid] = {"ad": son[en_cok].get("ad"), "ilan_sayisi": len(uidler),
+                      "medyan": round(statistics.median(fiyatlar), 2) if fiyatlar else None,
+                      "artan": artan, "tarih": str(son[en_cok].get("tarih")), "kaynak": "trendyol"}
+    return sonuc
+
+
+def kanit_birlestir(kesif_kaniti: dict[str, dict], trendyol_kaniti: dict[str, dict]) -> dict[str, dict]:
+    """Pazar keşfi ve Trendyol kanıtını tek sözlükte toplar. İkisinde de olan modelde keşif kümesi kalır
+    (birden çok siteden ilan), Trendyol'daki değerlendirme artışı ona eklenir."""
+    sonuc = dict(trendyol_kaniti)
+    for mid, k in kesif_kaniti.items():
+        t = trendyol_kaniti.get(mid)
+        if t and t["ilan_sayisi"] > k["ilan_sayisi"]:
+            continue   # Trendyol'da daha çok ilanı var: o kalır
+        sonuc[mid] = {**k, "artan": t.get("artan", 0)} if t else k
+    return sonuc
+
+
 def sorgular(bugun: date) -> list[str]:
     ek = [f"3d baskı {s.ad.lower()}" for s, _ in sezon.aktif_sezonlar(bugun)]
     return list(dict.fromkeys(config.KESIF_SORGULARI + ek))

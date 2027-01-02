@@ -13,13 +13,35 @@ import statistics
 from . import config
 
 
+def kategori_tahmini(urun_adi: str | None) -> str | None:
+    """Ürüne bağlanmamış siparişin (elle girilen ya da e-tablodan aktarılan) kategorisi: ad İngilizceye çevrilir
+    ve config.KATEGORILER'deki arama terimleriyle karşılaştırılır (terimin bütün kelimeleri geçmeli)."""
+    from . import kesif   # döngüsel içe aktarmayı önlemek için burada
+
+    kel = kesif.kelimeler(urun_adi or "")
+    ayirt, genel = kesif.ingilizce_kelimeler(kel)
+    sozler = {w for ifade in ayirt + genel for w in ifade.split()} | set(kel)
+    sozler |= {w[:-1] for w in sozler if w.endswith("s")}
+    for kategori, terimler in config.KATEGORILER.items():
+        if any(set(t.lower().split()) <= sozler for t in terimler):
+            return kategori
+    return None
+
+
 def satis_ozeti(siparisler: list[dict], isaretler: list[dict]) -> dict:
     """{'urun': {product_id: adet}, 'kategori': {kategori: adet}}. İptal edilen siparişler sayılmaz.
+    Ürüne bağlanmamış sipariş, adından tahmin edilen kategoriye sayılır (kategori_tahmini).
     Aynı ürün hem siparişle hem "Sattım" sayacıyla girildiyse büyük olan alınır (çift sayılmasın)."""
     urun: dict[int, int] = {}
     kategori_adi: dict[int, str] = {}
+    urunsuz: dict[str, int] = {}   # ürüne bağlanmamış siparişler yalnızca kategorilerine sayılır
     for s in siparisler:
-        if s.get("durum") == "iptal" or not s.get("product_id"):
+        if s.get("durum") == "iptal":
+            continue
+        if not s.get("product_id"):
+            kat = kategori_tahmini(s.get("urun_adi"))
+            if kat:
+                urunsuz[kat] = urunsuz.get(kat, 0) + int(s.get("adet") or 1)
             continue
         pid = int(s["product_id"])
         urun[pid] = urun.get(pid, 0) + int(s.get("adet") or 1)
@@ -34,7 +56,7 @@ def satis_ozeti(siparisler: list[dict], isaretler: list[dict]) -> dict:
         kat = (m.get("products") or {}).get("category")
         if kat:
             kategori_adi.setdefault(int(pid), kat)
-    kategori: dict[str, int] = {}
+    kategori: dict[str, int] = dict(urunsuz)
     for pid, adet in urun.items():
         if pid in kategori_adi:
             kategori[kategori_adi[pid]] = kategori.get(kategori_adi[pid], 0) + adet

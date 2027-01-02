@@ -87,6 +87,28 @@ def fiyat_ayrintisi(u: dict) -> dict:
             "fiyat_kapisi": u.get("fiyat_kapisi")}
 
 
+def olculer(u: dict, bilesen: dict, satis_bonus: int = 0) -> dict:
+    """Tek puanın karıştırdığı üç ayrı ölçü (0-100): talep, kâr ve içerik. Sıralama toplam puanla yapılır;
+    bunlar kartta ayrı ayrı görünür ki çok izlenen ama Türkiye'de satılmayan ürün ayırt edilsin.
+    - talep: Türkiye'de satılıyor mu. Kanıt yoksa None (bilinmiyor), satılmıyorsa 0; satılıyorsa 50'den
+      başlar, her satış ilanı +10 (en çok 5 ilan), senin satışın varsa 100.
+    - kâr: satış potansiyeli (saatlik kazanç, parça kârı, fiyat aralığı).
+    - içerik: popülerlik, artış ve görsel çekicilik (Instagram'da izlenme ihtimali)."""
+    satista = u.get("tr_satista")
+    if satista is None:
+        talep = None
+    elif not satista:
+        talep = 0
+    elif satis_bonus >= config.SATILAN_URUN_BONUS:
+        talep = 100
+    else:
+        ilan = int((u.get("piyasa") or {}).get("satis_sonucu") or 0)
+        talep = 50 + 10 * min(5, ilan)
+    icerik_agirlik = AGIRLIK["populerlik"] + AGIRLIK["artis"] + AGIRLIK["gorsel"]
+    icerik = sum(AGIRLIK[k] * bilesen[k] for k in ("populerlik", "artis", "gorsel")) / icerik_agirlik
+    return {"talep": talep, "kar": round(100 * bilesen["satis"]), "icerik": round(100 * icerik)}
+
+
 def _gun_farki(baslangic: str | None, bugun: date) -> int:
     if not baslangic:
         return 365
@@ -166,6 +188,7 @@ def puanla(urunler: list[dict], onceki: dict[int, dict], bugun: date,
         u["score"] = round(max(0.0, min(100.0, puan)), 1)
         u["score_detail"] = {
             **{k: round(v, 3) for k, v in bilesen.items()},
+            "olculer": olculer(u, bilesen, s_b),
             "gunluk_ilgi_artisi": round(artis_ham[u["id"]], 1),
             "artis_tipi": artis_tipi[u["id"]],
             "etsy_talep": etsy["anahtar_kelime"] if etsy else None,

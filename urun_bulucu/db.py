@@ -72,7 +72,7 @@ class Depo(Protocol):
 
 
 TY_ALANLARI = ["tarih", "urun_id", "url", "ad", "marka", "magaza_id", "magaza", "kategori", "fiyat",
-               "degerlendirme", "yorum", "puan", "favori", "gorsel"]
+               "degerlendirme", "yorum", "puan", "favori", "gorsel", "eslesmeler"]
 TASARIMCI_ALANLARI = ["source_id", "uid", "name", "handle", "hit_days", "last_hit_date", "followed",
                       "auto_followed", "last_design_id", "last_checked"]
 PAZAR_ALANLARI = ["product_id", "checked_at", "found_count", "min_price", "max_price", "currency", "results"]
@@ -149,7 +149,7 @@ create table if not exists trendyol_products (
   tarih text not null, urun_id integer not null, url text not null, ad text not null,
   marka text, magaza_id integer, magaza text, kategori text, fiyat real,
   degerlendirme integer not null default 0, yorum integer not null default 0, puan real,
-  favori integer not null default 0, gorsel text,
+  favori integer not null default 0, gorsel text, eslesmeler text,
   unique (tarih, urun_id)
 );
 """
@@ -170,6 +170,8 @@ class SqliteDepo:
                 self.con.execute(f"alter table products add column {sutun} {tur}")
         if "instagram_caption" not in {r["name"] for r in self.con.execute("pragma table_info(weekly_picks)")}:
             self.con.execute("alter table weekly_picks add column instagram_caption text")
+        if "eslesmeler" not in {r["name"] for r in self.con.execute("pragma table_info(trendyol_products)")}:
+            self.con.execute("alter table trendyol_products add column eslesmeler text")
         self.con.executemany(
             "insert or ignore into sources (id, name, base_url, access_method, notes) "
             "values (:id, :name, :base_url, :access_method, :notes)",
@@ -358,14 +360,16 @@ class SqliteDepo:
         return r["t"] if r else None
 
     def ty_gecmis(self, en_erken: str) -> list[dict]:
-        return [dict(r) for r in self.con.execute(
-            "select * from trendyol_products where tarih >= ? order by tarih", (en_erken,))]
+        return [{**dict(r), "eslesmeler": json.loads(r["eslesmeler"]) if r["eslesmeler"] else None}
+                for r in self.con.execute(
+                    "select * from trendyol_products where tarih >= ? order by tarih", (en_erken,))]
 
     def ty_kaydet(self, satirlar: list[dict]) -> None:
         alanlar = ", ".join(TY_ALANLARI)
         yer = ", ".join(f":{a}" for a in TY_ALANLARI)
         self.con.executemany(f"insert or replace into trendyol_products ({alanlar}) values ({yer})",
-                             [{a: s.get(a) for a in TY_ALANLARI} for s in satirlar])
+                             [{a: (json.dumps(s[a], ensure_ascii=False) if a == "eslesmeler" and s.get(a) else s.get(a))
+                               for a in TY_ALANLARI} for s in satirlar])
         self.con.commit()
 
 
@@ -542,10 +546,20 @@ class SupabaseDepo:
                 return sonuc
 
     def ty_kaydet(self, satirlar: list[dict]) -> None:
+        alanlar = list(TY_ALANLARI)
         for i in range(0, len(satirlar), 200):
-            self.sb.table("trendyol_products").upsert(
-                [{a: s.get(a) for a in TY_ALANLARI} for s in satirlar[i:i + 200]], on_conflict="tarih,urun_id"
-            ).execute()
+            while True:
+                try:
+                    self.sb.table("trendyol_products").upsert(
+                        [{a: s.get(a) for a in alanlar} for s in satirlar[i:i + 200]], on_conflict="tarih,urun_id"
+                    ).execute()
+                    break
+                except Exception as e:  # noqa: BLE001 — eşleşme sütunu henüz eklenmediyse onsuz kaydedilir
+                    if "eslesmeler" not in alanlar or "eslesmeler" not in str(e):
+                        raise
+                    alanlar.remove("eslesmeler")
+                    print("UYARI: trendyol_products.eslesmeler sütunu yok; eşleşmeler kaydedilmedi. Supabase'te "
+                          "supabase/guncelleme_2027-01-03_trendyol_eslesme.sql çalıştırılmalı.")
 
 
 def satis_verisi(depo) -> tuple[list[dict], list[dict]]:

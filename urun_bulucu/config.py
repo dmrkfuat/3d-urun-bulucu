@@ -310,6 +310,12 @@ KOPRU_KIRP = INSTAGRAM_KIRP
 KOPRU_URUN_ESLESME_ORANI = 0.6      # ürün adındaki kelimelerin en az bu kadarı baskı işinin adında geçmeli
 KOPRU_TEK_PLAN_ESLESIR = True       # ad eşleşmezse ve planda basılmamış tek ürün varsa o ürün sayılır
 INSTAGRAM_TASLAK_SAAT = 20          # taslağa önerilen paylaşım saati (Türkiye); panelde onaylarken değiştirilebilir
+
+# Elle model sorgusu (panel Fiyat sekmesi → model_sorgulari tablosu → sorgu.py).
+SORGU_MODEL_ADET = 3        # bir sorguda en çok kaç MakerWorld modeli gösterilir
+SORGU_ILAN_ADET = 8         # en çok kaç Türkiye ilanı gösterilir
+SORGU_CALISMA_BASINA = 5    # bir çalışmada en çok kaç sorgu cevaplanır (her biri 1 arama hakkı harcar)
+SORGU_UZUNLUK = 120         # sorgu metni en çok bu kadar karakter
 INSTAGRAM_KANCA_SN = 2.5            # kanca yazısı videonun ilk kaç saniyesinde görünür
 INSTAGRAM_SON_KART_SN = 2.5         # sona eklenen sipariş kartının süresi (0: eklenmez)
 # Shopier mağazası; adresi Instagram profilindeki linkte durur (açıklamadaki bağlantı tıklanmaz). Doluysa

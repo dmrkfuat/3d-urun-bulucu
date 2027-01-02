@@ -69,3 +69,14 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SHOPIER_PAT: ${{ secrets.SHOPIER_PAT }}
         run: python -m urun_bulucu.shopier
+
+      # Panelin Fiyat sekmesinden sorulan ürünler (model_sorgulari sırası): ücretsiz model, fiyat ve Türkiye
+      # ilanları. Sıra boşsa hiçbir dış istek atmadan biter.
+      - name: Model sorgularını cevapla
+        if: ${{ !cancelled() }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SERPER_KEY: ${{ secrets.SERPER_KEY }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+        run: python -m urun_bulucu.sorgu

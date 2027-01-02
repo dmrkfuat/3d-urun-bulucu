@@ -39,7 +39,7 @@ def calistir(bugun: date | None = None, yoksa: bool = False) -> int:
         duzeltme = siparis.kalibrasyon(siparisler)
         if duzeltme:
             maliyet.DUZELTME.update(sure=duzeltme["sure"], gram=duzeltme["gram"])
-        print(f"Satış geçmişi: {len(satis_ozeti['urun'])} ürün satılmış. {siparis.yazi(duzeltme)}")
+        print(f"Satış geçmişi: {len(satis_ozeti['urun'])} ürün, {sum(satis_ozeti['kategori'].values())} adet satılmış. {siparis.yazi(duzeltme)}")
     except Exception as e:  # noqa: BLE001 — isteğe bağlı
         print(f"UYARI: Satış verisi okunamadı: {e}")
 
@@ -83,6 +83,15 @@ def calistir(bugun: date | None = None, yoksa: bool = False) -> int:
         kesif_kaniti = kesif.model_kanitlari(depo.kesif_satirlari(en_erken))
     except Exception as e:  # noqa: BLE001 — keşif kanıtı olmadan devam edilir
         print(f"UYARI: Pazar keşfi kanıtları okunamadı: {e}")
+    # Haftalık Trendyol analizinde görselle eşleşen modeller: aynı kanıta eklenir.
+    try:
+        ty_kaniti = kesif.trendyol_kanitlari(
+            depo.ty_gecmis((bugun - timedelta(days=config.TRENDYOL_TAKIP_GUN)).isoformat()))
+        if ty_kaniti:
+            kesif_kaniti = kesif.kanit_birlestir(kesif_kaniti, ty_kaniti)
+            print(f"Trendyol kanıtı: {len(ty_kaniti)} model")
+    except Exception as e:  # noqa: BLE001 — Trendyol kanıtı olmadan devam edilir
+        print(f"UYARI: Trendyol kanıtları okunamadı: {e}")
     # Talep kapısı: ürün Türkiye'de satılıyor mu (satılmıyorsa listeye girmez).
     try:
         tr_kontrol.calistir(depo, urunler, kayitlar, ayarlar, bugun, satis_ozeti=satis_ozeti, kesif=kesif_kaniti)
@@ -92,9 +101,9 @@ def calistir(bugun: date | None = None, yoksa: bool = False) -> int:
     # Fiyat kapısı: piyasa fiyatı bilinen üründe taban/tavan; taban tavanı aşarsa ürün listeye girmez.
     try:
         fiyatlanan = maliyet.piyasaya_uygula(urunler, kayitlar, kesif_kaniti)
-        kesiften = sum(1 for u in fiyatlanan if (u.get("piyasa") or {}).get("kaynak") == "kesif")
+        kesiften = sum(1 for u in fiyatlanan if (u.get("piyasa") or {}).get("kaynak") in ("kesif", "trendyol"))
         print(f"Piyasaya göre fiyat: {len(fiyatlanan)} ürün (aynı ürünün Türkiye'deki fiyatından; "
-              f"{kesiften} tanesi pazar keşfinden)")
+              f"{kesiften} tanesi pazar keşfi ve Trendyol'dan)")
     except Exception as e:  # noqa: BLE001 — fiyat maliyetten kalır
         print(f"UYARI: Piyasa fiyatları uygulanamadı: {e}")
 

@@ -115,7 +115,7 @@ def piyasaya_uygula(urunler: list[dict], kayitlar: dict[int, dict],
             medyan = k["medyan"]
             yeni = piyasa_fiyati(u["cost_tl"], medyan)
             bilgi = {"medyan": round(medyan), "fiyatli": k["ilan_sayisi"], "satis_sonucu": k["ilan_sayisi"],
-                     "kaynak": "kesif", "ad": k.get("ad")}
+                     "kaynak": k.get("kaynak") or "kesif", "ad": k.get("ad")}
         if bilgi:
             taban, tavan = u["cost_tl"] * config.PIYASA_EN_AZ_KAR_CARPANI, medyan * config.PIYASA_FIYAT_ORANI
             bilgi.update(taban=_yuvarla(taban), tavan=round(tavan))
@@ -146,6 +146,7 @@ def yazi(urun: dict) -> str:
     fiyat = f"önerilen fiyat ~{urun['price_tl']} TL"
     if piyasa and not piyasa.get("benzer"):   # "benzer": 2026-12-09'dan önceki kayıtlarda kalmış olabilir
         nereden = (f"pazar keşfindeki {piyasa['fiyatli']} ilanın" if piyasa.get("kaynak") == "kesif"
+                   else f"Trendyol'daki {piyasa['fiyatli']} ilanın" if piyasa.get("kaynak") == "trendyol"
                    else f"Türkiye'deki {piyasa['fiyatli']} aynı ürünün")
         fiyat += f" ({nereden} ortancası {piyasa['medyan']} TL'ye göre; maliyete göre {maliyet_fiyati} TL olurdu"
         if piyasa.get("taban") is not None:

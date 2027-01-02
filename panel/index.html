@@ -177,6 +177,15 @@
   #fiyatSonuc .kutu { background: var(--chip); box-shadow: none; }
   #fiyatSonuc .kutu.vurgu { background: var(--accent); }
   #fiyatSonuc .kutu.vurgu span, #fiyatSonuc .kutu.vurgu b, #fiyatSonuc .kutu.vurgu small { color: var(--accent-ink); }
+  .sorguKart { margin-top: 16px; }
+  .sorguSatir { display: flex; gap: 8px; margin: 12px 0; }
+  .sorguSatir input { flex: 1; min-width: 0; }
+  .sorguSonuc { border-top: 1px solid var(--line); padding: 12px 0; }
+  .sorguSonuc h3 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+  .sorguModel { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 8px 0; }
+  .sorguModel img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; background: var(--chip); }
+  .sorguModel b { display: block; }
+  .sorguIlan { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
   .dokum { border: 0; }
   .dokum td { padding: 7px 4px; }
   .dokum td.sayi { white-space: nowrap; }
@@ -612,6 +621,16 @@
           <p class="muted fiyatAyar">Tek formül: günlük analizin önerdiği fiyatla aynı hesap. <span id="fFormul"></span> Ayarlar <code>panel/fiyat.json</code> dosyasındadır; orada değişince analiz, kartlar ve bu sekme birlikte değişir.</p>
         </form>
         <div id="fiyatSonuc" class="fiyatKart" aria-live="polite"></div>
+      </div>
+      <!-- Elle model sorgusu: ürün adı → ücretsiz MakerWorld modeli, fiyat, Türkiye'deki ilanlar (sorgu.py) -->
+      <div class="fiyatKart sorguKart">
+        <h2>Model sor</h2>
+        <p class="muted">Müşterinin sorduğu ürünün adını yaz (Türkçe ya da İngilizce). Ücretsiz MakerWorld modeli, tek formülle fiyatı ve Türkiye'deki 3D baskı ilanları gelir. Yazıcı köprüsü açıksa yarım dakikada, değilse sıradaki otomatik çalışmada cevaplanır.</p>
+        <form id="sorguFormu" class="sorguSatir" autocomplete="off">
+          <input type="text" id="sorguMetin" minlength="2" maxlength="120" required placeholder="ör. kedi saksı" aria-label="Ürün adı">
+          <button class="ana" type="submit" id="sorguGonder">Sor</button>
+        </form>
+        <div id="sorguListe" aria-live="polite"></div>
       </div>
     </div>
   </section>

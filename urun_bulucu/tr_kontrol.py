@@ -36,9 +36,10 @@ def gerekli_mi(u: dict) -> bool:
 
 
 def _kesif(u: dict, kesif: dict[str, dict] | None) -> dict | None:
-    """Ürünün pazar keşfindeki kanıtı (görselle eşleşen, yeterli ilanı olan küme)."""
+    """Ürünün pazar keşfindeki ya da Trendyol'daki kanıtı: görselle eşleşen, yeterli ilanı olan küme ya da
+    değerlendirmesi artan (satılan) Trendyol ürünü."""
     k = (kesif or {}).get(str(u.get("external_id")))
-    return k if k and k["ilan_sayisi"] >= config.TR_KONTROL_EN_AZ_ILAN else None
+    return k if k and (k["ilan_sayisi"] >= config.TR_KONTROL_EN_AZ_ILAN or k.get("artan")) else None
 
 
 def ilan_sayisi(o: dict | None) -> int:
@@ -121,7 +122,11 @@ def isaretle(urunler: list[dict], kayitlar: dict[int, dict], satis_ozeti: dict |
             u["tr_satista"], u["tr_kontrol"] = True, f"Türkiye'de satılıyor (sen {adet} adet sattın)"
         elif k and not (pazar.gecerli_mi(o) and ilan_sayisi(o) >= config.TR_KONTROL_EN_AZ_ILAN):
             u["tr_satista"] = True
-            u["tr_kontrol"] = f"Türkiye'de çok satanlarda: \"{k['ad']}\" {k['ilan_sayisi']} ilan (pazar keşfi)"
+            if k.get("kaynak") == "trendyol":
+                u["tr_kontrol"] = (f"Trendyol'da satılıyor: \"{k['ad']}\" {k['ilan_sayisi']} ilan"
+                                   + (f", izlenen sürede +{k['artan']} değerlendirme" if k.get("artan") else ""))
+            else:
+                u["tr_kontrol"] = f"Türkiye'de çok satanlarda: \"{k['ad']}\" {k['ilan_sayisi']} ilan (pazar keşfi)"
         elif pazar.gecerli_mi(o):
             n = ilan_sayisi(o)
             u["tr_satista"] = n >= config.TR_KONTROL_EN_AZ_ILAN

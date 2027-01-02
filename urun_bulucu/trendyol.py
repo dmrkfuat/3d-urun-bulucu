@@ -417,7 +417,11 @@ def eslestir(urunler: list[dict], kaynak: mw.MakerWorldKaynak, api_key: str, len
 def satir(bugun: date, u: dict) -> dict:
     return {"tarih": bugun.isoformat(), **{a: u.get(a) for a in
             ("urun_id", "url", "ad", "marka", "magaza_id", "magaza", "kategori", "fiyat", "degerlendirme",
-             "yorum", "puan", "favori", "gorsel")}}
+             "yorum", "puan", "favori", "gorsel")},
+            # Eşleşen MakerWorld modelleri (yalnızca eşleştirme yapılan ilk ürünlerde): günlük analiz bunları
+            # talep ve fiyat kanıtı olarak okur (kesif.trendyol_kanitlari).
+            "eslesmeler": [{"external_id": str(e["external_id"]), "eslesme": e.get("eslesme")}
+                           for e in u.get("eslesmeler") or [] if e.get("external_id")] or None}
 
 
 # ------------------------------------------------------------------ çıktı

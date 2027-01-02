@@ -911,6 +911,23 @@ def dene(ayar: KopruAyar) -> int:
     return sonuc
 
 
+SORGU_ARALIGI = 20   # saniye: panelden sorulan model sorgularına bakma aralığı
+
+
+def sorgulari_cevapla(sb, ayarlar: config.Ayarlar) -> int:
+    """Sıradaki model sorgularını cevaplar (sorgu.py). Hata köprüyü durdurmaz; tablo yoksa sessizce 0."""
+    try:
+        from . import sorgu
+
+        adet = sorgu.bekleyenleri_isle(sb, None, ayarlar)
+        if adet:
+            log.info("Model sorgusu: %d sorgu cevaplandı", adet)
+        return adet
+    except Exception as e:  # noqa: BLE001
+        log.debug("Model sorguları okunamadı: %s", str(e)[:150])
+        return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     bicim = "%(asctime)s %(levelname)s %(message)s"
@@ -945,9 +962,16 @@ def main(argv: list[str] | None = None) -> int:
     mqtt_istemci = MqttIstemci(ayar, kopru.rapor_al)
     mqtt_istemci.baslat()
     log.info("Köprü çalışıyor: %s (%s). Durdurmak için Ctrl+C.", ayar.ad, ayar.ip)
+    sorgu_isi: threading.Thread | None = None
+    son_sorgu = 0.0
     try:
         while True:
             kopru.adim()
+            # Panelden sorulan model sorguları: köprü açıkken GitHub'ı beklemeden cevaplanır.
+            if time.time() - son_sorgu >= SORGU_ARALIGI and not (sorgu_isi and sorgu_isi.is_alive()):
+                son_sorgu = time.time()
+                sorgu_isi = threading.Thread(target=sorgulari_cevapla, args=(kopru.depo.sb, ayarlar), daemon=True)
+                sorgu_isi.start()
             if time.time() - mqtt_istemci.son_pushall >= PUSHALL_ARALIGI and mqtt_istemci.bagli:
                 mqtt_istemci.pushall()
             time.sleep(ISTEK_ARALIGI)
