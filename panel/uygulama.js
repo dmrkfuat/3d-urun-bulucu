@@ -68,6 +68,19 @@
     const { data, error } = await sb.from("print_plan").select("product_id").eq("done", false);
     planIdleri = new Set(error ? [] : data.map((r) => r.product_id));
   }
+  // Sıradaki iş: ürün hattında senin adımını bekleyenler (basılacak ürünler, onay bekleyen Reel taslakları).
+  async function siradakiIsYukle() {
+    const kutu = $("#siradakiIs");
+    const t = await sb.from("instagram_posts").select("id").eq("status", "taslak");
+    const taslak = t.error ? 0 : t.data.length, basilacak = planIdleri.size;
+    const parca = [];
+    if (basilacak) parca.push(`<button type="button" class="ikincil" data-git="plan">🖨️ Basılacak ${basilacak} ürün</button>`);
+    if (taslak) parca.push(`<button type="button" class="ana" data-git="instagram">🎬 Onayını bekleyen ${taslak} video</button>`);
+    kutu.hidden = !parca.length;
+    kutu.innerHTML = parca.length ? `<b>Sıradaki iş</b> ${parca.join(" ")}` : "";
+  }
+  $("#siradakiIs").addEventListener("click", (e) => { const d = e.target.closest("[data-git]"); if (d) sekmeAc(d.dataset.git); });
+
   async function planaEkleCikar(pid, dugme) {
     const varMi = planIdleri.has(pid);
     const { error } = varMi
@@ -75,6 +88,7 @@
       : await sb.from("print_plan").upsert({ product_id: pid, quantity: 1, done: false, updated_at: new Date().toISOString() });
     if (error) { alert("Plan güncellenemedi: " + error.message); return; }
     varMi ? planIdleri.delete(pid) : planIdleri.add(pid);
+    siradakiIsYukle().catch(() => {});
     if (dugme) dugme.textContent = planDugmeYazi(planIdleri.has(pid));
   }
   // Satış sonuçları: "birebir" işaretli olanlar MakerWorld modeliyle AYNI ürün (sunucudaki
@@ -127,7 +141,8 @@
   // içerir (bugünün önerileri, Türkiye'de çok satanlar, katalog); az kullanılan ekranlar "Diğer" menüsündedir.
   const SEKME_YUKLE = { liste: () => kartlariCiz(), tum: () => tumYukle(), plan: () => planYukle(),
                         tasarimci: () => tasarimciYukle(), performans: () => performansYukle(),
-                        kesif: () => kesifYukle(), instagram: () => igYukle(), siparis: () => siparisYukle() };
+                        kesif: () => kesifYukle(), instagram: () => igYukle(), siparis: () => siparisYukle(),
+                        fiyat: () => { $("#fKargo").value = shopierKargo() || ""; fiyatHesapla(); } };
   const DIGER_SEKMELER = ["performans", "tasarimci"];
   const digerKapat = () => { $("#digerMenu").hidden = true; $("#digerDugme").setAttribute("aria-expanded", "false"); };
   function sekmeAc(ad) {
@@ -178,6 +193,7 @@
     shopierTabloVar = !sh.error;
     shopierKayit = new Map((sh.data || []).map((k) => [k.product_id, k]));   // aynı üründe en yeni kayıt kalır
     await planIdleriYukle();
+    siradakiIsYukle().catch(() => {});
     const kategoriler = [...new Set(secimler.map((r) => r.products.category).filter(Boolean))];
     const secili = $("#kategori").value;
     $("#kategori").innerHTML = `<option value="">Hepsi</option>` + kategoriler.map((k) => `<option ${k === secili ? "selected" : ""}>${esc(k)}</option>`).join("");
@@ -188,9 +204,24 @@
   const lIkon = (ad, boy = 18, sinif = "") => `<span class="material-symbols-outlined text-[${boy}px] ${sinif}">${ad}</span>`;
   const LISANS_ROZET = { ticari_serbest: ["Satılabilir", "text-tertiary"], nc_sadece_icerik: ["NC: satılamaz", "text-secondary"], kontrol_et: ["Lisansı kontrol et", "text-error"] };
 
+  // Gerçek lisans sınıfı (score_detail.lisans_sinifi): ayar bütün MakerWorld modellerini satılabilir saysa da
+  // kartta görünür; karar kullanıcınındır.
+  const LISANS_GERCEK = {
+    nc_sadece_icerik: ["kişisel kullanım", "Modelin lisansı baskının satışına izin vermiyor (MakerWorld standart lisansı ya da NC). Satmak için tasarımcıdan ticari lisans gerekir."],
+    kontrol_et: ["belirsiz", "Modelin lisansı tanınmadı; satmadan önce MakerWorld sayfasından kontrol et."],
+  };
+
   // ------------------------------------------------------------ Shopier: kopyala-yapıştır ürün kartı
-  // Shopier kesintisi yeni satıcı için kaynaklara göre ~%5,99 + 0,49 TL; kesin oran Shopier panelinde görünür.
-  const SHOPIER = { oran: 0.0599, sabit: 0.49 };
+  // Tek fiyat formülü: ayarlar fiyat.json'dan (günlük analizle aynı dosya), hesap fiyat.js'den (window.Fiyat).
+  // Shopier kesintisi de oradadır (yeni satıcı için ~%5,99 + 0,49 TL; kesin oran Shopier panelinde görünür).
+  let FIYAT_AYAR = null;
+  async function fiyatAyarYukle() {
+    if (FIYAT_AYAR) return FIYAT_AYAR;
+    const y = await fetch("fiyat.json", { cache: "no-cache" });
+    if (!y.ok) throw new Error("Fiyat ayarları (fiyat.json) okunamadı: " + y.status);
+    FIYAT_AYAR = await y.json();
+    return FIYAT_AYAR;
+  }
   // Tanınmış marka/karakter adları: lisans "satılabilir" dese bile bunlar şikâyetle kaldırılabilir. Ad üzerinden
   // kaba bir tarama; yanlış alarm olabilir, karar kullanıcının.
   const MARKALAR = ["grinch", "gta", "grand theft auto", "pokemon", "pikachu", "charizard", "eevee", "gengar", "snorlax", "bulbasaur",
@@ -236,10 +267,7 @@
     ].join("\n\n");
   }
   // Önerilen fiyattan Shopier satış fiyatı: kesinti ve (ücretsiz kargo verilecekse) kargo eklenince elde kalan önerilen fiyat olur.
-  function shopierFiyat(fiyat, kargo) {
-    const satis = Math.ceil((fiyat + SHOPIER.sabit + kargo) / (1 - SHOPIER.oran) / 5) * 5;
-    return { satis, kesinti: satis * SHOPIER.oran + SHOPIER.sabit };
-  }
+  const shopierFiyat = (fiyat, kargo) => Fiyat.shopierFiyati(fiyat, kargo, FIYAT_AYAR);
   const shopierKargo = () => { try { return Math.max(0, Number(localStorage.getItem("shopierKargo")) || 0); } catch (e) { return 0; } };
 
   const isaretVar = (m) => m && (m.printed || m.video || m.sold_count > 0 || (m.note || "").trim());
@@ -288,7 +316,14 @@
     const durum = durumYazi(m, planda);
     const rakam = (ad, deger, renk = "text-on-surface") => `<div><span class="block font-label-sm text-label-sm text-outline">${ad}</span><span class="font-label-lg text-label-lg ${renk}">${deger}</span></div>`;
     const cip = (metin, baslik = "") => `<span class="px-2 py-0.5 rounded-full bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm"${baslik ? ` title="${esc(baslik)}"` : ""}>${metin}</span>`;
+    // Ürün hattı kapıları (günlük analiz yazar): talep kanıtı, gerçek lisans sınıfı, piyasa tabanı ve tavanı.
+    const gercekLisans = d.lisans_sinifi && d.lisans_sinifi !== "ticari_serbest" ? LISANS_GERCEK[d.lisans_sinifi] : null;
+    const pb = d.piyasa_bilgisi;
     const cipler = [
+      d.talep === "var" ? cip("🇹🇷 talep var", d.turkiye || "Türkiye'de satıldığı doğrulandı") : "",
+      d.talep === "bekliyor" ? cip("talep kanıtı bekliyor", "Türkiye'de satılıp satılmadığı henüz aranmadı; kanıtlı ürün yetmediği için listede") : "",
+      pb && pb.taban != null ? cip(`taban ${tl(pb.taban)} · tavan ${tl(pb.tavan)}`, `Taban: maliyetin kârlı alt sınırı. Tavan: ${pb.kaynak === "kesif" ? "pazar keşfindeki" : "Türkiye'deki aynı ürün"} ilanlarının ortancasının biraz altı (${tl(pb.medyan)}).`) : "",
+      gercekLisans ? cip(`lisans: ${gercekLisans[0]}`, gercekLisans[1]) : "",
       d.satis_bonusu ? cip(`💰 sattın +${d.satis_bonusu}`, d.satis_gecmisi) : "",
       d.instagram_bonusu ? cip(`📸 IG ${d.instagram_bonusu > 0 ? "+" : ""}${d.instagram_bonusu}`, d.instagram) : "",
       d.etsy_bonusu ? cip(`🧶 Etsy ${Number(d.etsy_favori).toLocaleString("tr-TR")}♥`, "Etsy'de benzerlerinin favori toplamı") : "",
@@ -303,6 +338,7 @@
     const shopierUyari = [
       markalar.length ? `⚠️ Adında tanınmış marka/karakter var (${markalar.join(", ")}). Lisans izin verse bile hak sahibi şikâyet ederse ilan, hatta mağaza kapanabilir.` : "",
       lisans ? `⚠️ Lisans: ${lisans[0]}. Shopier'e koymadan önce MakerWorld sayfasından kontrol et.` : "",
+      !lisans && gercekLisans ? `⚠️ Lisans (${gercekLisans[0]}): ${gercekLisans[1]}` : "",
     ].filter(Boolean);
     return `
     <article class="urunKart bg-white rounded-xl shadow-sm flex flex-col overflow-hidden" data-pid="${r.product_id}">
@@ -439,7 +475,7 @@
     const hesapla = () => {
       const kargo = Math.max(0, Number(kargoAlan.value) || 0);
       const { satis, kesinti } = shopierFiyat(p.price_tl, kargo);
-      bolum.querySelector(".shFiyat").innerHTML = `Shopier'e yazılacak fiyat: <b>${tl(satis)}</b><br><span class="muted">Önerilen fiyat ${tl(p.price_tl)} + Shopier kesintisi ~${tl(kesinti)} (%${(SHOPIER.oran * 100).toLocaleString("tr-TR")} + ${SHOPIER.sabit.toLocaleString("tr-TR")} TL; kesin oran Shopier panelinde)${kargo ? ` + kargo ${tl(kargo)}` : ", kargo alıcıdan"}. Elinde kalan ≈ ${tl(satis - kesinti - kargo)}.</span>`;
+      bolum.querySelector(".shFiyat").innerHTML = `Shopier'e yazılacak fiyat: <b>${tl(satis)}</b><br><span class="muted">Önerilen fiyat ${tl(p.price_tl)} + Shopier kesintisi ~${tl(kesinti)} (%${(FIYAT_AYAR.shopier_kesinti_orani * 100).toLocaleString("tr-TR")} + ${FIYAT_AYAR.shopier_sabit_tl.toLocaleString("tr-TR")} TL; kesin oran Shopier panelinde)${kargo ? ` + kargo ${tl(kargo)}` : ", kargo alıcıdan"}. Elinde kalan ≈ ${tl(satis - kesinti - kargo)}.</span>`;
     };
     bolum.addEventListener("toggle", () => { if (bolum.open) { const k = shopierKargo(); kargoAlan.value = k || ""; hesapla(); } });
     kargoAlan.addEventListener("input", () => { try { localStorage.setItem("shopierKargo", String(Math.max(0, Number(kargoAlan.value) || 0))); } catch (e) { /* yok say */ } hesapla(); });
@@ -586,7 +622,7 @@
     c.getContext("2d").drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
     return new Promise((ok, red) => c.toBlob((b) => b ? ok(b) : red(new Error("JPEG'e çevrilemedi")), "image/jpeg", 0.9));
   }
-  const igSqlIpucu = (h) => /instagram|bucket|not found|relation|mime|media_type|image_paths/i.test(h.message || "") ? " (Supabase'te supabase/guncelleme_2026-11-10_instagram.sql ve guncelleme_2026-11-26_performans.sql çalıştırıldı mı?)" : "";
+  const igSqlIpucu = (h) => /instagram|bucket|not found|relation|mime|media_type|image_paths|row-level|check constraint/i.test(h.message || "") ? " (Supabase'te supabase/guncelleme_2026-11-10_instagram.sql, guncelleme_2026-11-26_performans.sql ve guncelleme_2027-01-02_urun_hatti.sql çalıştırıldı mı?)" : "";
 
   // ------------------------------------------------------------ çok satanlar (pazar keşfi)
   const ESLESME = { "görsel": "🎯 görsel eşleşme", "isim": "🔤 isimle bulundu, görseli karşılaştır" };
@@ -630,7 +666,7 @@
   }
 
   // ------------------------------------------------------------ Instagram: etkileşim ve paylaşımlar
-  const IG_DURUM = { bekliyor: "⏳ Bekliyor", isleniyor: "⚙️ İşleniyor", paylasildi: "✅ Paylaşıldı", hata: "⚠️ Hata" };
+  const IG_DURUM = { taslak: "📝 Taslak: onayını bekliyor", bekliyor: "⏳ Bekliyor", isleniyor: "⚙️ İşleniyor", paylasildi: "✅ Paylaşıldı", hata: "⚠️ Hata" };
   const IG_TUR = { REELS: "🎬 Reels", STORIES: "📱 Hikâye", CAROUSEL: "🖼️ Carousel" };
   const sayi = (n) => n == null ? "—" : Number(n).toLocaleString("tr-TR");
   const yuzde = (o) => o == null ? "—" : `%${(o * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`;
@@ -671,7 +707,12 @@
     const zamanYazi = (t) => esc(new Date(t).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" }));
     const tumPaylasilan = igVeri.filter((g) => g.status === "paylasildi");
     const paylasilan = tumPaylasilan.filter((g) => tarih(g) >= bas).sort((a, b) => tarih(b) - tarih(a));
-    const sirada = igVeri.filter((g) => g.status !== "paylasildi").sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
+    // Taslaklar (yazıcı köprüsünün baskı bitince timelapse'ten oluşturduğu Reel'ler) en üstte: onay bekler.
+    const sirada = igVeri.filter((g) => g.status !== "paylasildi")
+      .sort((a, b) => (b.status === "taslak") - (a.status === "taslak") || new Date(a.scheduled_at) - new Date(b.scheduled_at));
+    // <input type="datetime-local"> yerel saatle "YYYY-AA-GGTSS:DD" ister.
+    const yerelGiris = (t) => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+    const taslakZaman = (g) => new Date(g.scheduled_at) > new Date(Date.now() + 5 * 60000) ? g.scheduled_at : new Date(Date.now() + 15 * 60000);
 
     // Özet kutuları: seçilen dönemde paylaşılan gönderilerin toplamı.
     const top = (k) => paylasilan.reduce((t, g) => t + (g.insights?.[k] || 0), 0);
@@ -690,9 +731,10 @@
     const tur = (g) => IG_TUR[g.media_type || "REELS"] || esc(g.media_type);
     $("#igSirada").innerHTML = sirada.length
       ? `<tr><th>Ürün</th><th>Tür</th><th>Paylaşım zamanı</th><th>Durum</th><th></th></tr>` + sirada.map((g) => `<tr data-ig="${g.id}">
-          <td>${urunHucre(g)}</td><td style="white-space:nowrap">${tur(g)}</td><td style="white-space:nowrap">${zamanYazi(g.scheduled_at)}</td>
+          <td>${urunHucre(g)}${g.status === "taslak" && g.caption ? `<br><span class="muted" title="${esc(g.caption)}">${esc(g.caption.slice(0, 80))}${g.caption.length > 80 ? "…" : ""}</span>` : ""}</td><td style="white-space:nowrap">${tur(g)}</td>
+          <td style="white-space:nowrap">${g.status === "taslak" ? `<input type="datetime-local" class="igTaslakZaman" aria-label="Paylaşım zamanı" value="${yerelGiris(taslakZaman(g))}">` : zamanYazi(g.scheduled_at)}</td>
           <td>${IG_DURUM[g.status] || esc(g.status)}${g.error ? `<br><span style="color:var(--bad)">${esc(g.error)}</span>` : ""}</td>
-          <td class="sayi">${g.status === "hata" ? `<button type="button" class="ikincil" data-tekrar>Tekrar dene</button> ` : ""}${g.status === "isleniyor" ? "" : `<button type="button" class="ikincil" data-sil>${g.status === "bekliyor" ? "İptal" : "Sil"}</button>`}</td></tr>`).join("")
+          <td class="sayi" style="white-space:nowrap">${g.status === "taslak" ? `<button type="button" class="ikincil" data-izle>Videoyu izle</button> <button type="button" class="ana" data-onayla>Onayla ve planla</button> ` : ""}${g.status === "hata" ? `<button type="button" class="ikincil" data-tekrar>Tekrar dene</button> ` : ""}${g.status === "isleniyor" ? "" : `<button type="button" class="ikincil" data-sil>${g.status === "bekliyor" ? "İptal" : "Sil"}</button>`}</td></tr>`).join("")
       : `<tr><td class="muted">Sırada paylaşım yok. Ürünler ekranında bir ürünün "Instagram'da paylaş" düğmesini kullan.</td></tr>`;
 
     // En iyi gönderi: etkileşim oranı en yüksek olan (hikâyeler hariç; karşılaştırma için en az 2 gönderi).
@@ -715,7 +757,16 @@
   $("#instagramSekmesi").addEventListener("click", async (e) => {
     const g = igVeri.find((x) => x.id === Number(e.target.closest("tr[data-ig]")?.dataset.ig));
     if (!g) return;
-    if (e.target.closest("[data-tekrar]")) {
+    if (e.target.closest("[data-izle]")) {
+      const { data, error } = await sb.storage.from(IG_DEPO).createSignedUrl(g.video_path, 3600);
+      if (error || !data?.signedUrl) alert("Video açılamadı: " + (error?.message || "bağlantı alınamadı")); else window.open(data.signedUrl, "_blank", "noopener");
+    } else if (e.target.closest("[data-onayla]")) {
+      // Onay: taslak sıraya girer; kanca yazısı ve son kart paylaşım sırasında eklenir (sunucu).
+      const zaman = new Date(e.target.closest("tr").querySelector(".igTaslakZaman").value);
+      if (isNaN(zaman)) return alert("Paylaşım zamanını seç.");
+      const { error } = await sb.from("instagram_posts").update({ status: "bekliyor", scheduled_at: zaman.toISOString(), updated_at: new Date().toISOString() }).eq("id", g.id);
+      if (error) alert("Onaylanamadı: " + error.message + igSqlIpucu(error)); else { igYukle(); siradakiIsYukle(); }
+    } else if (e.target.closest("[data-tekrar]")) {
       const { error } = await sb.from("instagram_posts").update({ status: "bekliyor", error: null, scheduled_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", g.id);
       if (error) alert("Güncellenemedi: " + error.message); else igYukle();
     } else if (e.target.closest("[data-sil]")) {
@@ -2031,11 +2082,60 @@
         <td class="sayi">${m.sold_count}</td><td>${esc(m.note || "")}</td></tr>`).join("");
   }
 
+  // ------------------------------------------------------------ fiyat hesaplama
+  // Tek formül: günlük analizin önerdiği fiyatla aynı hesap (fiyat.js + fiyat.json). Burada ayar değiştirilmez;
+  // fiyat değişecekse fiyat.json değişir ve günlük analiz, kartlar ve bu sekme birlikte değişir.
+  const kurus = (n) => `${Number(n).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+  const sayiYaz = (n) => Number(n).toLocaleString("tr-TR", { maximumFractionDigits: 2 });
+  function fiyatHesapla() {
+    const kutu = $("#fiyatSonuc");
+    const a = FIYAT_AYAR;
+    if (!a) { kutu.innerHTML = `<p class="muted" style="margin:0">Fiyat ayarları yüklenemedi; sayfayı yenile.</p>`; return; }
+    const kademe = a.fiyat_kademeleri.slice().sort((x, y) => x[0] - y[0])
+      .map(([esik, carpan], i) => (i ? `${sayiYaz(esik)} TL ve üstü ×${sayiYaz(carpan)}` : `×${sayiYaz(carpan)}`)).join(", ");
+    $("#fFormul").textContent = `Maliyet = filament (${sayiYaz(a.filament_tl_kg)} TL/kg, %${sayiYaz(a.fire_orani * 100)} fire) + baskı saati × ${sayiYaz(a.saat_maliyeti_tl)} TL. `
+      + `Fiyat = maliyet ${kademe}; en az ${tl(a.en_dusuk_fiyat_tl)}, ${sayiYaz(a.yuvarlama_tl)} TL'ye yukarı yuvarlanır.`;
+    const gram = Number($("#fGram").value) || 0;
+    const dakika = (Number($("#fSaat").value) || 0) * 60 + (Number($("#fDakika").value) || 0);
+    const h = Fiyat.hesapla(gram, dakika, a);
+    if (!h) {
+      kutu.innerHTML = `<p class="muted" style="margin:0">Filament gramını ve baskı süresini gir; fiyat ve maliyet dökümü burada görünür.</p>`;
+      return;
+    }
+    const maliyet = h.filament_tl + h.makine_tl, kar = h.fiyat_tl - maliyet;
+    const kargo = shopierKargo();
+    const sh = shopierFiyat(h.fiyat_tl, kargo);
+    const satir = (ad, aciklama, tutar, sinif = "") =>
+      `<tr class="${sinif}"><td>${ad}${aciklama ? `<br><span class="muted">${aciklama}</span>` : ""}</td><td class="sayi">${tutar}</td></tr>`;
+    const fiyatNotu = h.ham_fiyat_tl < a.en_dusuk_fiyat_tl ? `en düşük fiyat ${tl(a.en_dusuk_fiyat_tl)}`
+      : `${kurus(maliyet)} × ${sayiYaz(h.carpan)} = ${kurus(h.ham_fiyat_tl)}, ${sayiYaz(a.yuvarlama_tl)} TL'ye yukarı yuvarlandı`;
+    kutu.innerHTML = `
+      <div class="kutular">
+        <div class="kutu vurgu"><span>Satış fiyatı (elden)</span><b>${tl(h.fiyat_tl)}</b><small>kesinti ve kargo yok</small></div>
+        <div class="kutu"><span>Shopier'e yazılacak</span><b>${tl(sh.satis)}</b><small>kesinti ~${tl(sh.kesinti)}${kargo ? ` + kargo ${tl(kargo)}` : ", kargo alıcıdan"}</small></div>
+        <div class="kutu"><span>Kâr (elden)</span><b>${tl(kar)}</b><small>saatte ~${tl(kar / (dakika / 60))}</small></div>
+      </div>
+      <table class="dokum">
+        ${satir("Filament", `${sayiYaz(gram)} g + %${sayiYaz(a.fire_orani * 100)} fire, ${sayiYaz(a.filament_tl_kg)} TL/kg`, kurus(h.filament_tl))}
+        ${satir("+ Elektrik ve yıpranma", `${sure(Math.round(dakika))} × ${sayiYaz(a.saat_maliyeti_tl)} TL/saat`, kurus(h.makine_tl))}
+        ${satir("Maliyet", "", kurus(maliyet), "ara")}
+        ${satir("Satış fiyatı", fiyatNotu, tl(h.fiyat_tl), "toplam")}
+      </table>
+      <p class="muted" style="margin:10px 0 0">Aynı ürünün Türkiye'de en az iki fiyatlı ilanı bulunursa günlük analiz fiyatı piyasaya göre verir: ortancanın %${sayiYaz(a.piyasa_fiyat_orani * 100)}'ı, ama maliyetin ${sayiYaz(a.piyasa_en_az_kar_carpani)} katından (${tl(Fiyat.yuvarla(maliyet * a.piyasa_en_az_kar_carpani, a))}) az değil.</p>`;
+  }
+  $("#fiyatFormu").addEventListener("submit", (e) => e.preventDefault());
+  ["#fGram", "#fSaat", "#fDakika"].forEach((s) => $(s).addEventListener("input", fiyatHesapla));
+  $("#fKargo").addEventListener("input", () => {
+    try { localStorage.setItem("shopierKargo", String(Math.max(0, Number($("#fKargo").value) || 0))); } catch (e) { /* yok say */ }
+    fiyatHesapla();
+  });
+
   // ------------------------------------------------------------ başlat
   async function baslat() {
     try {
       goster("#uygulama");
       sipVeriGetir().catch(() => {});   // bildirim zili için (siparisler tablosu yoksa sessizce geçer)
+      await fiyatAyarYukle();           // Shopier fiyatı ve Fiyat sekmesi için (kartlar çizilmeden önce)
       if (await gunleriYukle()) await listeYukle();
     } catch (e) {
       durumYaz("Veri alınamadı: " + (e.message || e), true);

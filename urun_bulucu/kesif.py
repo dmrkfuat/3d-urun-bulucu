@@ -645,6 +645,23 @@ def makerworld_eslestir(kaynak: mw.MakerWorldKaynak, kume: dict, modeller: list[
     return ozetler, urunler
 
 
+def model_kanitlari(satirlar: list[dict]) -> dict[str, dict]:
+    """{MakerWorld model numarası: keşif kanıtı}. Türkiye'de çok satan bir ürün kümesiyle GÖRSELLE eşleşen
+    model, o kümenin ilan sayısını (talep kanıtı) ve ortanca fiyatını (piyasa fiyatı) alır. İsimle eşleşenler
+    sayılmaz: aynı ürün olduğu kesin değildir (kullanıcı kararı, 2026-12-09: yalnızca aynı ürünün fiyatı).
+    `satirlar` eskiden yeniye sıralıdır (db.kesif_satirlari); aynı model için en yeni keşif kalır."""
+    sonuc: dict[str, dict] = {}
+    for r in satirlar:
+        for e in r.get("eslesmeler") or []:
+            if e.get("eslesme") != "görsel" or not e.get("external_id"):
+                continue
+            medyan = r.get("fiyat_medyan")
+            sonuc[str(e["external_id"])] = {
+                "ad": r.get("ad"), "ilan_sayisi": int(r.get("ilan_sayisi") or 0),
+                "medyan": float(medyan) if medyan is not None else None, "tarih": str(r.get("kesif_tarihi"))}
+    return sonuc
+
+
 def sorgular(bugun: date) -> list[str]:
     ek = [f"3d baskı {s.ad.lower()}" for s, _ in sezon.aktif_sezonlar(bugun)]
     return list(dict.fromkeys(config.KESIF_SORGULARI + ek))

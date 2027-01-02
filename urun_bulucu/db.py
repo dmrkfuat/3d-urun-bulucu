@@ -50,6 +50,7 @@ class Depo(Protocol):
     def puanlari_kaydet(self, urunler: list[dict]) -> None: ...
     def secimleri_kaydet(self, gun: date, secimler: list[dict]) -> None: ...
     def secim_gecmisi(self, gun: date, gun_sayisi: int) -> dict[int, list[str]]: ...
+    def secim_sayisi(self, gun: date) -> int: ...
     # tasarımcılar
     def tasarimcilar(self, source_id: str, uids: list[int]) -> dict[int, dict]: ...
     def tasarimcilari_kaydet(self, satirlar: list[dict]) -> None: ...
@@ -63,6 +64,7 @@ class Depo(Protocol):
     def kesif_onceki(self, anahtarlar: list[str], en_erken: str) -> dict[str, dict]: ...
     def kesif_kaydet(self, satirlar: list[dict]) -> None: ...
     def kesif_ilanlari(self) -> list[dict]: ...
+    def kesif_satirlari(self, en_erken: str) -> list[dict]: ...
     # Trendyol 3D mağaza analizi
     def ty_son_tarih(self) -> str | None: ...
     def ty_gecmis(self, en_erken: str) -> list[dict]: ...
@@ -240,6 +242,11 @@ class SqliteDepo:
         )
         self.con.commit()
 
+    def secim_sayisi(self, gun: date) -> int:
+        """O günün kayıtlı öneri sayısı (0: o gün analiz yapılmamış)."""
+        return self.con.execute("select count(*) as n from weekly_picks where pick_date=?",
+                                (gun.isoformat(),)).fetchone()["n"]
+
     def secim_gecmisi(self, gun: date, gun_sayisi: int) -> dict[int, list[str]]:
         """{ürün id: [önerildiği günler]}; `gun`den önceki `gun_sayisi` gün (bugün hariç)."""
         satirlar = self.con.execute(
@@ -338,6 +345,14 @@ class SqliteDepo:
             sonuc += json.loads(r["ilanlar"] or "[]")
         return sonuc
 
+    def kesif_satirlari(self, en_erken: str) -> list[dict]:
+        """Bu tarihten sonraki keşif kümeleri (eskiden yeniye): ad, ilan sayısı, ortanca fiyat, eşleşen modeller."""
+        return [{"kesif_tarihi": r["kesif_tarihi"], "ad": r["ad"], "ilan_sayisi": r["ilan_sayisi"],
+                 "fiyat_medyan": r["fiyat_medyan"], "eslesmeler": json.loads(r["eslesmeler"] or "[]")}
+                for r in self.con.execute("select kesif_tarihi, ad, ilan_sayisi, fiyat_medyan, eslesmeler "
+                                          "from market_discovery where kesif_tarihi >= ? order by kesif_tarihi",
+                                          (en_erken,))]
+
     def ty_son_tarih(self) -> str | None:
         r = self.con.execute("select max(tarih) as t from trendyol_products").fetchone()
         return r["t"] if r else None
@@ -430,6 +445,9 @@ class SupabaseDepo:
                 s.pop("instagram_caption")
             self.sb.table("weekly_picks").insert(satirlar).execute()
 
+    def secim_sayisi(self, gun: date) -> int:
+        return len(self.sb.table("weekly_picks").select("rank").eq("pick_date", gun.isoformat()).execute().data)
+
     def secim_gecmisi(self, gun: date, gun_sayisi: int) -> dict[int, list[str]]:
         """{ürün id: [önerildiği günler]}; `gun`den önceki `gun_sayisi` gün (bugün hariç)."""
         yanit = (
@@ -505,6 +523,10 @@ class SupabaseDepo:
         for r in self.sb.table("market_discovery").select("ilanlar").execute().data:
             sonuc += r.get("ilanlar") or []
         return sonuc
+
+    def kesif_satirlari(self, en_erken: str) -> list[dict]:
+        return (self.sb.table("market_discovery").select("kesif_tarihi, ad, ilan_sayisi, fiyat_medyan, eslesmeler")
+                .gte("kesif_tarihi", en_erken).order("kesif_tarihi").execute().data) or []
 
     def ty_son_tarih(self) -> str | None:
         veri = self.sb.table("trendyol_products").select("tarih").order("tarih", desc=True).limit(1).execute().data

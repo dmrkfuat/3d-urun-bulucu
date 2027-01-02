@@ -161,6 +161,28 @@
   .tablo-kap { overflow-x: auto; margin-bottom: 20px; }
   .katalogGorsel { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--chip); border: 1px solid var(--line); display: block; }
   h2 { font-size: 16px; margin: 20px 0 8px; }
+  .siradakiIs { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .igTaslakZaman { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+  /* Fiyat sekmesi */
+  .fiyatIzgara { display: grid; grid-template-columns: minmax(280px, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .fiyatIzgara { grid-template-columns: minmax(0, 1fr); } }
+  .fiyatKart { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; box-shadow: var(--shadow); }
+  .fiyatKart h2 { margin: 0 0 4px; }
+  .fiyatGiris { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
+  .fiyatGiris label { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; font-size: 13px; color: var(--muted); }
+  .fiyatGiris input { width: 100%; }
+  #fGram, #fSaat, #fDakika { font-size: 18px; font-weight: 600; }
+  .fiyatAyar { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  #fiyatSonuc .kutular { margin-bottom: 14px; }
+  #fiyatSonuc .kutu { background: var(--chip); box-shadow: none; }
+  #fiyatSonuc .kutu.vurgu { background: var(--accent); }
+  #fiyatSonuc .kutu.vurgu span, #fiyatSonuc .kutu.vurgu b, #fiyatSonuc .kutu.vurgu small { color: var(--accent-ink); }
+  .dokum { border: 0; }
+  .dokum td { padding: 7px 4px; }
+  .dokum td.sayi { white-space: nowrap; }
+  .dokum tr.ara td { font-weight: 600; }
+  .dokum tr.toplam td { font-weight: 700; border-bottom: 0; font-size: 15px; }
+  .dokum .muted { font-weight: 400; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -190,6 +212,7 @@
           <button role="tab" data-sekme="plan" aria-selected="false" class="sekme">Üretim</button>
           <button role="tab" data-sekme="instagram" aria-selected="false" class="sekme">Instagram</button>
           <button role="tab" data-sekme="siparis" aria-selected="false" class="sekme">Siparişler</button>
+          <button role="tab" data-sekme="fiyat" aria-selected="false" class="sekme">Fiyat</button>
         </nav>
         <div class="flex items-center gap-2 shrink-0">
           <div id="bildirimKap" class="relative">
@@ -219,6 +242,7 @@
     </div>
 
     <div id="listeSekmesi">
+      <div id="siradakiIs" class="siradakiIs" hidden></div>
       <div class="arac">
         <label>Gün <select id="gun" aria-label="Gün"></select></label>
         <label>Kategori <select id="kategori" aria-label="Kategori"><option value="">Hepsi</option></select></label>
@@ -571,6 +595,25 @@
     </div>
 
     
+    <!-- Fiyat hesaplama: gram ve baskı süresinden satış fiyatı (tek formül: fiyat.js + fiyat.json) -->
+    <div id="fiyatSekmesi" hidden>
+      <div class="fiyatIzgara">
+        <form id="fiyatFormu" class="fiyatKart" autocomplete="off">
+          <h2>Fiyat hesapla</h2>
+          <p class="muted">Bambu Studio'da dilimledikten sonra görünen filament gramını ve baskı süresini gir.</p>
+          <div class="fiyatGiris">
+            <label>Filament (gram)<input type="number" id="fGram" min="0" step="any" inputmode="decimal" placeholder="ör. 90"></label>
+            <label>Süre (saat)<input type="number" id="fSaat" min="0" step="any" inputmode="decimal" placeholder="ör. 6"></label>
+            <label>Süre (dakika)<input type="number" id="fDakika" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          </div>
+          <div class="fiyatGiris">
+            <label>Shopier kargosu (TL, sen ödersen)<input type="number" id="fKargo" min="0" step="any" inputmode="decimal" placeholder="0"></label>
+          </div>
+          <p class="muted fiyatAyar">Tek formül: günlük analizin önerdiği fiyatla aynı hesap. <span id="fFormul"></span> Ayarlar <code>panel/fiyat.json</code> dosyasındadır; orada değişince analiz, kartlar ve bu sekme birlikte değişir.</p>
+        </form>
+        <div id="fiyatSonuc" class="fiyatKart" aria-live="polite"></div>
+      </div>
+    </div>
   </section>
 
   <div id="durum" class="bos" hidden></div>
@@ -581,6 +624,7 @@
         integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
         integrity="sha384-bs/nf9FbdNouRbMiFcrcZfLXYPKiPaGVGplVbv7dLGECccEXDW+S3zjqSKR5ZEaD" crossorigin="anonymous"></script>
+<script src="fiyat.js"></script>
 <script src="uygulama.js"></script>
 </body>
 </html>

@@ -1,10 +1,21 @@
 name: Günlük ürün analizi
 
 on:
+  # GitHub zamanlanmış görevleri saat başlarında saatlerce geciktirebiliyor (20:00 görevi 23:40-03:52 arasında
+  # başlıyordu). Bu yüzden saat başı yerine :37 kullanılır ve iki yedek saat vardır; analiz o gün için zaten
+  # yapıldıysa yedek çalışma hiçbir şey yapmadan biter (--yoksa). Gece yarısından sonra başlayan gecikmiş
+  # çalışma bir önceki güne yazılır (config.analiz_gunu). Tam saatinde başlatmak için Supabase zamanlayıcısı
+  # kurulabilir: supabase/guncelleme_2027-01-02_zamanlayici.sql.
   schedule:
-    - cron: "0 17 * * *"   # her gün 20:00 (Türkiye saati)
+    - cron: "37 16 * * *"   # her gün 19:37 (Türkiye saati)
+    - cron: "37 18 * * *"   # yedek: 21:37
+    - cron: "37 20 * * *"   # yedek: 23:37
   workflow_dispatch:        # GitHub'da "Run workflow" ile elle de çalıştırılabilir
     inputs:
+      yoksa:
+        description: "Bugünün analizi zaten yapıldıysa atla (dış zamanlayıcı bunu kullanır)"
+        type: boolean
+        default: false
       hata_testi:
         description: "Hata uyarısını denemek için görevi kasıtlı olarak durdur"
         type: boolean
@@ -58,7 +69,7 @@ jobs:
           ETSY_API_KEY: ${{ secrets.ETSY_API_KEY }}
         run: |
           set -o pipefail
-          python -m urun_bulucu 2>&1 | tee "$RUNNER_TEMP/cikti.log"
+          python -m urun_bulucu ${{ (github.event_name == 'schedule' || inputs.yoksa) && '--yoksa' || '' }} 2>&1 | tee "$RUNNER_TEMP/cikti.log"
 
       - name: Kaydedilecek dosyaları hazırla
         env:

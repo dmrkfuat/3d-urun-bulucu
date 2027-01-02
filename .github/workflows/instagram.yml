@@ -3,11 +3,14 @@ name: Instagram paylaşımı
 # Panelden planlanan Reels videolarını saati gelince resmi Instagram API ile paylaşır.
 # INSTAGRAM_TOKEN secret'ı yoksa hiçbir şey yapmadan biter. Saati gelen gönderi yoksa
 # Instagram'a istek atılmaz (haftalık token yenilemesi hariç).
-# GitHub zamanlanmış görevleri birkaç dakika (yoğunlukta 15-30 dk) gecikebilir.
+# GitHub zamanlanmış görevleri gecikebilir (bu depoda ortalama 6 saatte bir çalıştığı ölçüldü, 2027-01-02).
+# Gönderinin seçilen saatte çıkması için Supabase zamanlayıcısı kurulmalı: saati gelen gönderi ya da sıradaki
+# Shopier ürünü olduğunda bu görevi hemen başlatır (supabase/guncelleme_2027-01-02_zamanlayici.sql).
+# Aşağıdaki zamanlama yedek olarak kalır; yoğun saat başlarından kaçınmak için dakikalar kaydırılmıştır.
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch: {}
 
 permissions:

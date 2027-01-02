@@ -44,7 +44,7 @@ def neden(urun: dict) -> str:
         nedenler.append(d["piyasa"])
     if d.get("etsy_bonusu"):
         nedenler.append(f"Etsy'de benzerleri {_kisa_sayi(d['etsy_favori'])} kez favorilenmiş")
-    if urun.get("genel") and urun.get("tr_satista") and d.get("turkiye"):
+    if urun.get("tr_satista") and d.get("turkiye"):
         nedenler.append(d["turkiye"])
     if d.get("satis_gecmisi"):
         nedenler.append(d["satis_gecmisi"])
@@ -66,23 +66,60 @@ def tekrar_cezasi(urun_id: int, gecmis: dict[int, list[str]], bugun: date) -> tu
     return gun, round(ceza, 1)
 
 
+GECTI, BEKLIYOR, ELENDI = "gecti", "bekliyor", "elendi"
+
+
+def kapi(u: dict) -> tuple[str, str | None]:
+    """Ürün hattının kapıları: (GECTI | BEKLIYOR | ELENDI, takıldığı kapı).
+
+    Fiyat kapısı: piyasa tavanı kârlı tabanın altındaysa elenir (maliyet.piyasaya_uygula → fiyat_kapisi).
+    Talep kapısı: Türkiye'de satıldığı doğrulanan geçer, arandı ve bulunamadıysa elenir. Henüz aranmamış ürün
+    kategorilerimizdense bekler (liste dolmuyorsa girer), kategori dışıysa elenir. TALEP_KAPISI_HEPSI kapalıyken
+    kapı yalnızca kategori dışı ürünlere uygulanır."""
+    if config.FIYAT_KAPISI and u.get("fiyat_kapisi") is False:
+        return ELENDI, "fiyat"
+    if config.TALEP_KAPISI_HEPSI or u.get("genel"):
+        if u.get("tr_satista"):
+            return GECTI, None
+        if u.get("tr_satista") is False or u.get("genel"):
+            return ELENDI, "talep"
+        return BEKLIYOR, "talep"
+    return GECTI, None
+
+
+def hat_ozeti(puanli_urunler: list[dict], secimler: list[dict]) -> str:
+    """Günlük çalışmanın tek satırlık hat dökümü: kaç aday hangi kapıda kaldı."""
+    durumlar = [kapi(u) for u in puanli_urunler]
+    say = lambda d, k=None: sum(1 for x in durumlar if x[0] == d and (k is None or x[1] == k))  # noqa: E731
+    return (f"Ürün hattı: {len(puanli_urunler)} aday → {say(GECTI)} kapılardan geçti, {say(BEKLIYOR)} talep kanıtı "
+            f"bekliyor, {say(ELENDI, 'talep')} talep kapısında, {say(ELENDI, 'fiyat')} fiyat kapısında elendi → "
+            f"{len(secimler)} öneri.")
+
+
 def sec(puanli_urunler: list[dict], adet: int = OZET_ADET, gecmis: dict[int, list[str]] | None = None,
         bugun: date | None = None) -> list[dict]:
-    """Puan sırasıyla seçer; aynı kategoriden en fazla KATEGORI_BASINA_EN_FAZLA ürün. Kategorilerimiz dışındaki
-    ürünler ("genel") yalnızca Türkiye'de satıldığı doğrulandıysa (tr_satista) girer.
+    """Kapılardan geçen ürünleri puan sırasıyla seçer; aynı kategoriden en fazla KATEGORI_BASINA_EN_FAZLA ürün.
+
+    Öncelik sırası (her grup kendi içinde puan sırasıyla, liste dolana kadar): kapılardan geçen ürünler, talep
+    kanıtı bekleyen kategori ürünleri, son olarak tekrar sınırını aşmış (dinlenen) ürünler. Elenen ürün hiç girmez.
 
     `gecmis` ({ürün id: [önerildiği günler]}, son YENI_PENCERE_GUN gün) verilirse her gün aynı ürünler gelmesin
-    diye: sık önerilen ürün sıralamada geri düşer (tekrar_cezasi; puanı değişmez) ve listede en az
-    YENI_URUN_KONTENJANI yeni (o dönemde hiç önerilmemiş) ürün olur."""
+    diye: son TEKRAR_PENCERE_GUN günde TEKRAR_EN_FAZLA_GUN günden fazla önerilen ürün dinlenir, sık önerilen ürün
+    sıralamada geri düşer (tekrar_cezasi; puanı değişmez) ve listede en az YENI_URUN_KONTENJANI yeni (o dönemde
+    hiç önerilmemiş) ürün olur."""
     gecmis = gecmis or {}
     bugun = bugun or date.today()
-    uygun = [u for u in puanli_urunler if not (u.get("genel") and not u.get("tr_satista"))]
+    durum = {u["id"]: kapi(u)[0] for u in puanli_urunler}
+    uygun = [u for u in puanli_urunler if durum[u["id"]] != ELENDI]
     ceza = {u["id"]: tekrar_cezasi(u["id"], gecmis, bugun) for u in uygun}
     sira = lambda u: u["score"] - ceza[u["id"]][1]  # noqa: E731
     sirali = sorted(uygun, key=sira, reverse=True)
+    sinir = config.TEKRAR_EN_FAZLA_GUN
+    dinlenen = {u["id"] for u in uygun if sinir is not None and ceza[u["id"]][0] > sinir}
+    oncelik = lambda u: (u["id"] in dinlenen, durum[u["id"]] != GECTI)  # noqa: E731
 
     secilen, sayac = [], {}
-    for u in sirali:
+    for u in sorted(sirali, key=oncelik):   # kararlı sıralama: grup içinde puan sırası korunur
         k = u.get("category")
         if sayac.get(k, 0) >= KATEGORI_BASINA_EN_FAZLA:
             continue
@@ -100,7 +137,7 @@ def sec(puanli_urunler: list[dict], adet: int = OZET_ADET, gecmis: dict[int, lis
         if not yeni(aday) or aday in secilen or aday["score"] < config.YENI_EN_AZ_PUAN:
             continue
         for cikan in reversed(secilen):   # listenin en altındaki eski ürün yer açar
-            if yeni(cikan):
+            if yeni(cikan) or oncelik(aday) > oncelik(cikan):   # kanıtsız yeni ürün kanıtlı ürünün yerini almaz
                 continue
             ayni_kat = cikan.get("category") == aday.get("category")
             if sayac.get(aday.get("category"), 0) - ayni_kat >= KATEGORI_BASINA_EN_FAZLA:
@@ -120,6 +157,10 @@ def sec(puanli_urunler: list[dict], adet: int = OZET_ADET, gecmis: dict[int, lis
         if c:
             metin += (f" Son {config.TEKRAR_PENCERE_GUN} günde {gun} gün önerildi; yeni ürünlere yer açmak için "
                       f"sıralamada {c:g} puan geride.")
+        if u["id"] in dinlenen:
+            metin += f" Tekrar sınırını ({sinir} gün) aştı; liste başka ürünle dolmadığı için yine girdi."
+        if durum[u["id"]] == BEKLIYOR:
+            metin += " Türkiye'de talep kanıtı henüz aranmadı; kanıtlı ürün yetmediği için listeye girdi."
         if yeni(u):
             metin += (f" Yeni öneri: son {config.YENI_PENCERE_GUN} günde listeye girmemişti"
                       + (" (yeni ürün kontenjanından)." if u["id"] in eklenen else "."))
@@ -191,7 +232,12 @@ def markdown(gun: date, secimler: list[dict], toplam: int, depo_adi: str,
                  for r in pazar.sosyal_yerler(pazar_sonuclari[s["product_id"]], en_fazla=4)]
               if pazar.sosyal_yazi(pazar_sonuclari.get(s["product_id"])) else []),
             f"- **Lisans:** {u.get('license') or 'belirtilmemiş'} → {lisans.ETIKET[u['license_flag']]}"
-            + (" (ayar: MakerWorld modelleri satılabilir sayılıyor)" if MAKERWORLD_HEPSI_SATILABILIR else ""),
+            + (" (ayar: MakerWorld modelleri satılabilir sayılıyor; gerçek lisans sınıfı: "
+               f"{lisans.ETIKET[u.get('lisans_sinifi') or lisans.siniflandir(u.get('license'))]})"
+               if MAKERWORLD_HEPSI_SATILABILIR else ""),
+            *([f"- **Marka/karakter uyarısı:** adında {', '.join(u['score_detail']['marka'])} geçiyor; hak sahibi "
+               f"şikâyetiyle ilan kaldırılabilir ({u['score_detail']['marka_cezasi']} puan düşüldü)"]
+              if (u.get("score_detail") or {}).get("marka") else []),
             "- **Video fikri:**",
             *[f"  - {satir}" for satir in s["video_idea"].splitlines()],
             "",

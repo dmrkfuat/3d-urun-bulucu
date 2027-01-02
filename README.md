@@ -378,14 +378,47 @@ ayrıştırıcısıyla okunur (JSON-LD, Open Graph yedeği, benzer ürün bağla
 tanıtan kimlikle `httpx` üzerinden gider, robots.txt kuralları ve "engel görülünce dur" kuralı geçerlidir;
 Scrapling'in gizli tarayıcı, bot korumasını aşma ve proxy özellikleri kullanılmaz.
 
-### Maliyet tahmini
+### Ürün hattı: kapılar
+
+Günlük analizde her aday sırayla kapılardan geçer; geçemeyen ürün öneri listesine girmez. Çalışmanın
+çıktısında tek satırlık döküm yazılır (`Ürün hattı: 70 aday → … → 10 öneri`). Eşikler `config.py`'dedir.
+
+| Kapı | Kural | Ayar |
+|------|-------|------|
+| Talep | Türkiye'de en az 2 satış ilanı (e-ticaret araması), pazar keşfinde görselle eşleşen çok satan ürün ya da senin satışın. Arandı ve bulunamadıysa ürün girmez; henüz aranmamış kategori ürünü yalnızca liste dolmuyorsa girer (gerekçesinde yazar). | `TALEP_KAPISI_HEPSI`, `TR_KONTROL_EN_AZ_ILAN`, `KESIF_KANIT_GUN` |
+| Fiyat | Piyasa fiyatı bilinen üründe taban (maliyet × 1,5) ve tavan (ortanca × 0,9) hesaplanır; taban tavanı aşarsa ürün elenir. Fiyat kendi aramasından, yoksa pazar keşfindeki kümenin ortancasından gelir. | `FIYAT_KAPISI` |
+| Model | Ücretli modeller elenir. Gerçek lisans sınıfı kartta ve raporda görünür; adında tanınmış marka/karakter geçen ürün 8 puan düşer. | `MARKA_CEZA_PUAN`, `MAKERWORLD_HEPSI_SATILABILIR` |
+| Tekrar | Son 14 günde 3 günden fazla önerilen ürün dinlenir; yalnızca liste başka ürünle dolmuyorsa geri gelir. | `TEKRAR_EN_FAZLA_GUN` |
+
+Üretim ve video tarafı: panelde "Üretime ekle" ürünü baskı planına alır. Yazıcı köprüsü, siparişsiz biten
+baskının adından plandaki ürünü tanır, "bastım" işaretini koyar ve timelapse'ten bir Reel taslağı oluşturur.
+Taslak panelde Instagram sekmesinde onay bekler ("Onayla ve planla"); kanca yazısı ve son kart paylaşım
+sırasında eklenir. Bunun için Supabase'te `supabase/guncelleme_2027-01-02_urun_hatti.sql` bir kez çalıştırılır.
+
+### Zamanlama
+
+GitHub'ın zamanlayıcısı bu depoda saatlerce gecikebiliyor. Bu yüzden günlük analiz 19:37, 21:37 ve 23:37'de
+(Türkiye) denenir; o günün analizi yapıldıysa sonraki denemeler hiçbir şey yapmadan biter (`--yoksa`). Gece
+06:00'dan önce başlayan gecikmiş çalışma bir önceki güne yazılır (`config.analiz_gunu`). Gönderilerin seçilen
+saatte çıkması ve analizin tam 20:00'de başlaması için Supabase zamanlayıcısı kurulabilir:
+`supabase/guncelleme_2027-01-02_zamanlayici.sql` (dosyanın başındaki üç adım; bir GitHub token'ı gerekir).
+
+### Maliyet ve fiyat: tek formül
+
+Fiyatın tek bir formülü vardır ve her yerde aynıdır: günlük analiz, panel kartları, panelin "Fiyat" sekmesi
+ve Shopier fiyatı. Ayarlar tek dosyadadır: `panel/fiyat.json`. Python (`urun_bulucu/maliyet.py`) ve panel
+(`panel/fiyat.js`) bu dosyayı okur; `tests/test_fiyat_tek.py` ikisinin aynı sonucu verdiğini denetler.
+Fiyatı değiştirmek için yalnızca `panel/fiyat.json` değişir.
 
 `maliyet = gram × (1 + fire) × filament TL/kg ÷ 1000 + baskı saati × saat maliyeti`,
-`önerilen fiyat = maliyet × fiyat çarpanı` (en az `EN_DUSUK_FIYAT_TL`, 5 TL'ye yuvarlanır).
-Çarpan maliyete göre kademelidir (`FIYAT_KADEMELERI`): maliyet 50 TL'nin altındaysa ×3, üstündeyse ×2,5;
+`önerilen fiyat = maliyet × fiyat çarpanı` (en az 50 TL, 5 TL'ye yukarı yuvarlanır).
+Çarpan maliyete göre kademelidir (`fiyat_kademeleri`): maliyet 50 TL'nin altındaysa ×3, üstündeyse ×2,5;
 eşik geçilince fiyat düşmez (maliyet 50–60 TL arası 150 TL'de kalır, sonra ×2,5 ile artar).
-Gram ve süre modelin P1S profilinden gelir. Varsayılanlar `config.py`'de: 800 TL/kg, saatlik 3 TL,
-%10 fire, en az 50 TL. Etsy/kargo ücreti ve işçilik dahil değildir.
+Gram ve süre modelin P1S profilinden gelir. Varsayılanlar: 800 TL/kg, saatlik 3 TL, %10 fire.
+Örnek: 90 g / 6 saat → (79,2 + 18) × 2,5 = 243 → 245 TL. Etsy/kargo ücreti ve işçilik dahil değildir.
+
+**Panelde fiyat hesaplama:** "Fiyat" sekmesinde gram ve baskı süresini girince fiyat, maliyet dökümü ve
+Shopier'e yazılacak fiyat görünür. Sekmede ayar değiştirilmez; hesap günlük analizle aynıdır.
 
 **Piyasaya göre fiyat:** ürün e-ticarette aranmışsa ve en az 2 fiyatlı **aynı ürün** bulunduysa
 önerilen fiyat `ortanca × 0,9` olur (rekabetçi), ama maliyetin 1,5 katının altına inmez

@@ -1,0 +1,13 @@
+{
+  "aciklama": "Tek fiyat formülünün ayarları. Günlük analiz (urun_bulucu/config.py), panel (panel/fiyat.js) ve telefon sayfası bu dosyayı okur; fiyat yalnızca buradan değişir.",
+  "filament_tl_kg": 800,
+  "fire_orani": 0.10,
+  "saat_maliyeti_tl": 3,
+  "fiyat_kademeleri": [[0, 3.0], [50, 2.5]],
+  "en_dusuk_fiyat_tl": 50,
+  "yuvarlama_tl": 5,
+  "piyasa_fiyat_orani": 0.9,
+  "piyasa_en_az_kar_carpani": 1.5,
+  "shopier_kesinti_orani": 0.0599,
+  "shopier_sabit_tl": 0.49
+}

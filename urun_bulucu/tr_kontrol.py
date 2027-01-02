@@ -1,4 +1,8 @@
-"""Türkiye pazar kontrolü: kategorilerimiz dışından gelen ürün Türkiye'de satılıyor mu?
+"""Talep kapısı (Türkiye pazar kontrolü): ürün Türkiye'de satılıyor mu?
+
+config.TALEP_KAPISI_HEPSI açıkken (varsayılan) kanıt bütün ürünlerde aranır; kapalıyken yalnızca aşağıda
+anlatıldığı gibi kategorilerimiz dışındaki ürünlerde. Kanıt üç yerden gelebilir: senin satışın, pazar keşfinde
+görselle eşleşen çok satan ürün (kesif.model_kanitlari; arama harcamaz) ya da buradaki arama.
 
 Kategorilerimiz (config.KATEGORILER) Türkiye'de satıldığı bilinen ürün tipleri. Onların dışından gelen
 ürünler (MakerWorld'ün anahtar kelimesiz aramasından "Diğer · …" ve kategorimize uymayan trend modelleri;
@@ -28,7 +32,13 @@ from . import config, kota, pazar
 
 
 def gerekli_mi(u: dict) -> bool:
-    return bool(u.get("genel"))
+    return bool(config.TALEP_KAPISI_HEPSI or u.get("genel"))
+
+
+def _kesif(u: dict, kesif: dict[str, dict] | None) -> dict | None:
+    """Ürünün pazar keşfindeki kanıtı (görselle eşleşen, yeterli ilanı olan küme)."""
+    k = (kesif or {}).get(str(u.get("external_id")))
+    return k if k and k["ilan_sayisi"] >= config.TR_KONTROL_EN_AZ_ILAN else None
 
 
 def ilan_sayisi(o: dict | None) -> int:
@@ -53,17 +63,20 @@ def _satildi(u: dict, satis_ozeti: dict | None) -> int:
 
 
 def aranacaklar(urunler: list[dict], kayitlar: dict[int, dict], adet: int,
-                satis_ozeti: dict | None = None, simdi: datetime | None = None) -> list[dict]:
-    """Kontrol gereken, taze kaydı olmayan ürünler; en çok indirilen önce, en çok `adet`.
+                satis_ozeti: dict | None = None, simdi: datetime | None = None,
+                kesif: dict[str, dict] | None = None) -> list[dict]:
+    """Kontrol gereken, taze kaydı olmayan ürünler; en çok `adet`. Sıra: hiç kaydı olmayanlar, kategori dışı
+    ürünler (kanıtsız hiç giremezler), trend listesindekiler, sonra en çok indirilen.
     Kaydı taze ama arama metni değişmiş ya da eksik aranmış ürünler de aranır (pazar.yeniden_aranmali),
-    kaydı olmayanlardan sonra."""
+    kaydı olmayanlardan sonra. Satılmış ya da pazar keşfinde kanıtı olan ürün aranmaz."""
     def taze(u: dict) -> bool:
         return taze_mi(kayitlar.get(u["id"]), simdi)
 
     adaylar = [u for u in urunler if gerekli_mi(u) and u.get("id") is not None and u.get("name")
-               and not _satildi(u, satis_ozeti)
+               and not _satildi(u, satis_ozeti) and not _kesif(u, kesif)
                and (not taze(u) or pazar.yeniden_aranmali(kayitlar.get(u["id"]), u))]
-    adaylar.sort(key=lambda u: (taze(u), u.get("trend_rank") is None, -(u.get("downloads") or 0)))
+    adaylar.sort(key=lambda u: (taze(u), not u.get("genel"), u.get("trend_rank") is None,
+                                -(u.get("downloads") or 0)))
     return adaylar[:max(0, adet)]
 
 
@@ -95,33 +108,41 @@ def butce(ayarlar: config.Ayarlar, bugun: date, client: httpx.Client | None = No
     return 0, "anahtar yok"
 
 
-def isaretle(urunler: list[dict], kayitlar: dict[int, dict], satis_ozeti: dict | None = None) -> None:
+def isaretle(urunler: list[dict], kayitlar: dict[int, dict], satis_ozeti: dict | None = None,
+             kesif: dict[str, dict] | None = None) -> None:
     """Kontrol gereken ürünlere 'tr_satista' (True/False/None) ve 'tr_kontrol' (açıklama) yazar."""
     for u in urunler:
         if not gerekli_mi(u):
             continue
         adet = _satildi(u, satis_ozeti)
         o = kayitlar.get(u.get("id"))
+        k = _kesif(u, kesif)
         if adet:
             u["tr_satista"], u["tr_kontrol"] = True, f"Türkiye'de satılıyor (sen {adet} adet sattın)"
+        elif k and not (pazar.gecerli_mi(o) and ilan_sayisi(o) >= config.TR_KONTROL_EN_AZ_ILAN):
+            u["tr_satista"] = True
+            u["tr_kontrol"] = f"Türkiye'de çok satanlarda: \"{k['ad']}\" {k['ilan_sayisi']} ilan (pazar keşfi)"
         elif pazar.gecerli_mi(o):
             n = ilan_sayisi(o)
             u["tr_satista"] = n >= config.TR_KONTROL_EN_AZ_ILAN
             u["tr_kontrol"] = (f"Türkiye'de {n} adet 3D baskı satış ilanı var" if u["tr_satista"] else
                                f"Türkiye'de 3D baskı satışı yok/az ({n} ilan); listeye alınmadı")
-        else:
+        elif u.get("genel"):
             u["tr_satista"], u["tr_kontrol"] = None, "Türkiye pazarı kontrol edilemedi; listeye alınmadı"
+        else:
+            u["tr_satista"], u["tr_kontrol"] = None, "Türkiye'de talep kanıtı henüz aranmadı"
 
 
 def calistir(depo, urunler: list[dict], kayitlar: dict[int, dict], ayarlar: config.Ayarlar, bugun: date,
-             satis_ozeti: dict | None = None, client: httpx.Client | None = None) -> dict[int, dict]:
-    """Taze kaydı olmayan kategori dışı ürünleri arar, kaydeder, `kayitlar`ı günceller ve ürünleri işaretler.
+             satis_ozeti: dict | None = None, client: httpx.Client | None = None,
+             kesif: dict[str, dict] | None = None) -> dict[int, dict]:
+    """Taze kaydı olmayan, kontrol gereken ürünleri arar, kaydeder, `kayitlar`ı günceller ve ürünleri işaretler.
     Bugün yapılan kayıtları döndürür. Bir arama hata verirse (ör. kredi bitti) o ana kadarkiler kaydedilir."""
     yeni: dict[int, dict] = {}
     gerekenler = [u for u in urunler if gerekli_mi(u)]
     if gerekenler:
         adet, servis = butce(ayarlar, bugun, client)
-        hedefler = aranacaklar(urunler, kayitlar, adet, satis_ozeti)
+        hedefler = aranacaklar(urunler, kayitlar, adet, satis_ozeti, kesif=kesif)
         for u in hedefler:
             try:
                 sonuclar, sorgu = ara(u, ayarlar.serper_key, ayarlar.serpapi_key, client)
@@ -133,8 +154,10 @@ def calistir(depo, urunler: list[dict], kayitlar: dict[int, dict], ayarlar: conf
         if yeni:
             depo.pazar_kaydet(list(yeni.values()))
             kayitlar.update(yeni)
-        isaretle(urunler, kayitlar, satis_ozeti)
+        isaretle(urunler, kayitlar, satis_ozeti, kesif)
         gecen = sum(1 for u in gerekenler if u.get("tr_satista"))
-        print(f"Türkiye pazar kontrolü ({servis}): kategori dışı {len(gerekenler)} ürün, bugün {len(yeni)} arama; "
-              f"{gecen} ürün Türkiye'de satılıyor.")
+        bekleyen = sum(1 for u in gerekenler if u.get("tr_satista") is None)
+        print(f"Talep kapısı ({servis}): {len(gerekenler)} ürün, bugün {len(yeni)} arama; "
+              f"{gecen} ürün Türkiye'de satılıyor, {len(gerekenler) - gecen - bekleyen} satılmıyor, "
+              f"{bekleyen} henüz aranmadı.")
     return yeni

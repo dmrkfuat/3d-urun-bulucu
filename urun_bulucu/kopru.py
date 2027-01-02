@@ -8,7 +8,9 @@ Bu program evdeki bir bilgisayarda (yazıcıyla aynı ağda) çalışır ve:
 - kameraya (6000, TLS; P1/A1 JPEG akışı) yalnızca panelden klip istenince bağlanır, sonraki 15/30/60 saniyeyi
   kaydedip MP4 olarak siparişin video arşivine ekler ve bağlantıyı kapatır (canlı görüntü yavaşlamasın),
 - SD karttaki timelapse dosyalarını (FTPS 990) listeler / siparişe aktarır (AVI → MP4, ffmpeg),
-- baskı bitince timelapse'i otomatik olarak o siparişe ekler ve (ayarlıysa) Telegram'a haber verir.
+- baskı bitince timelapse'i otomatik olarak o siparişe ekler ve (ayarlıysa) Telegram'a haber verir,
+- basılan iş bir siparişe ait değilse baskı işinin adından üretim planındaki ürünü tanır (urun_bul): ürüne
+  "bastım" işaretini koyar, planı tamamlar ve timelapse'ten panelde onay bekleyen bir Reel taslağı oluşturur.
 
 Yalnızca OKUR: yazıcıya baskı başlatma/durdurma gibi komut göndermez (yalnızca tam durum isteği "pushall").
 
@@ -36,7 +38,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config, video_duzenle
@@ -177,6 +179,57 @@ def ozet(rapor: dict) -> dict:
 
 def bitti_mi(onceki: str | None, simdiki: str | None) -> bool:
     return onceki in CALISAN and simdiki in BITEN
+
+
+# ------------------------------------------------------------------ baskı → ürün
+# Baskı işi adlarında ürünü ayırt etmeyen kelimeler (dilimleyici ekleri, malzeme, tabla numarası).
+_GURULTU = {"plate", "tabla", "copy", "kopya", "final", "pla", "petg", "abs", "tpu", "p1s", "p1p", "a1", "x1c", "ams",
+            "bambu", "gcode", "3mf", "stl", "mm", "layer", "walls", "infill", "the", "and", "for", "with",
+            "print", "in", "place", "no", "3d", "printed"}
+
+
+def ad_kelimeleri(ad: str | None) -> set[str]:
+    """Adın ayırt edici kelimeleri: küçük harf, yalnızca harf/rakam; uzantı, sürüm ve gürültü kelimeleri atılır."""
+    metin = re.sub(r"\.(3mf|gcode|stl)\b", " ", str(ad or "").lower())
+    kelimeler = re.findall(r"[a-z0-9çğıöşü]+", metin)
+    return {k for k in kelimeler if len(k) >= 2 and k not in _GURULTU and not re.fullmatch(r"v?\d+", k)}
+
+
+def urun_bul(dosya: str | None, plan: list[dict]) -> tuple[dict | None, str | None]:
+    """Baskı işinin adından üretim planındaki ürünü bulur: (ürün, 'ad' | 'tek') ya da (None, None).
+
+    İki adın ortak kelimeleri, kısa olanın en az KOPRU_URUN_ESLESME_ORANI'ı olmalı (MakerWorld adları uzundur:
+    "Jumping Frog - Print in Place" ürünü "Jumping Frog_plate_1" baskısıyla eşleşir) ve en az iki kelime ortak
+    olmalı (tek kelimelik ürün adı hariç: "Planter" her saksıyla eşleşirdi). En iyi eşleşme alınır, iki ürün eşit
+    çıkarsa hiçbiri seçilmez (yanlış ürüne yazmaktansa boş kalır). Ad eşleşmezse ve planda basılmamış tek ürün
+    varsa o ürün sayılır (KOPRU_TEK_PLAN_ESLESIR): baskı adı çoğu zaman dilimleme profilinin adıdır."""
+    is_kel = ad_kelimeleri(dosya)
+    puanlar = []
+    for u in plan:
+        kel = ad_kelimeleri(u.get("ad"))
+        ortak = kel & is_kel
+        if not ortak or (len(ortak) < 2 and len(kel) > 1):
+            continue
+        oran = len(ortak) / min(len(kel), len(is_kel))
+        if oran >= config.KOPRU_URUN_ESLESME_ORANI:
+            puanlar.append((oran, len(ortak), u))
+    if puanlar:
+        puanlar.sort(key=lambda p: p[:2], reverse=True)
+        if len(puanlar) == 1 or puanlar[0][:2] > puanlar[1][:2]:
+            return puanlar[0][2], "ad"
+        return None, None
+    if config.KOPRU_TEK_PLAN_ESLESIR and len(plan) == 1:
+        return plan[0], "tek"
+    return None, None
+
+
+def taslak_zamani(simdi: datetime) -> datetime:
+    """Taslağa önerilen paylaşım zamanı: bugün INSTAGRAM_TASLAK_SAAT (Türkiye); bir saatten az kaldıysa yarın."""
+    yerel = simdi.astimezone(config.TURKIYE)
+    hedef = yerel.replace(hour=config.INSTAGRAM_TASLAK_SAAT, minute=0, second=0, microsecond=0)
+    if hedef - yerel < timedelta(hours=1):
+        hedef += timedelta(days=1)
+    return hedef.astimezone(timezone.utc)
 
 
 class MqttIstemci:
@@ -476,12 +529,12 @@ class SupabaseKopruDepo:
         satirlar = r.data or []
         return next((s for s in satirlar if s.get("yazici") == ad), None) or next((s for s in satirlar if not s.get("yazici")), None)
 
-    def video_yukle(self, yol: str, veri: bytes, bekle=time.sleep) -> None:
+    def video_yukle(self, yol: str, veri: bytes, bekle=time.sleep, kova: str = SIP_DEPO) -> None:
         """Geçici sunucu hatalarında (5xx, zaman aşımı; ör. Cloudflare 520) 3 kez dener. Yol her yüklemede
         benzersiz olduğundan "upsert": ilk deneme sunucuda başarılı olup yanıt kaybolduysa tekrar çakışmasın."""
         for deneme in range(3):
             try:
-                self.sb.storage.from_(SIP_DEPO).upload(yol, veri, {"content-type": "video/mp4", "upsert": "true"})
+                self.sb.storage.from_(kova).upload(yol, veri, {"content-type": "video/mp4", "upsert": "true"})
                 return
             except Exception as e:
                 if deneme == 2 or not gecici_hata_mi(e):
@@ -495,6 +548,32 @@ class SupabaseKopruDepo:
             raise RuntimeError(f"Sipariş bulunamadı: #{siparis_id}")
         medya = [m for m in (s.get("medya") or []) if m.get("yol") != oge["yol"]] + [oge]
         self.sb.table("siparisler").update({"medya": medya, "updated_at": datetime.now(timezone.utc).isoformat()}).eq("id", siparis_id).execute()
+
+    # --- baskı → ürün → Reel taslağı
+    def plan_urunleri(self) -> list[dict]:
+        """Üretim planındaki basılmamış ürünler: [{product_id, ad, adet}]."""
+        r = self.sb.table("print_plan").select("product_id, quantity, products(name)").eq("done", False).execute()
+        return [{"product_id": s["product_id"], "ad": (s.get("products") or {}).get("name") or "",
+                 "adet": s.get("quantity") or 1} for s in r.data or []]
+
+    def urun_basildi(self, product_id: int, plani_tamamla: bool) -> None:
+        simdi = datetime.now(timezone.utc).isoformat()
+        self.sb.table("product_marks").upsert({"product_id": product_id, "printed": True, "updated_at": simdi},
+                                              on_conflict="product_id").execute()
+        if plani_tamamla:
+            self.sb.table("print_plan").update({"done": True, "updated_at": simdi}).eq("product_id", product_id).execute()
+
+    def son_aciklama(self, product_id: int) -> str:
+        """Ürünün günlük analizde yazılmış en yeni Instagram açıklaması (yoksa boş)."""
+        r = (self.sb.table("weekly_picks").select("instagram_caption").eq("product_id", product_id)
+             .not_.is_("instagram_caption", "null").order("pick_date", desc=True).limit(1).execute())
+        return ((r.data or [{}])[0].get("instagram_caption") or "")[: config.INSTAGRAM_ACIKLAMA_SINIRI]
+
+    def ig_video_yukle(self, yol: str, veri: bytes) -> None:
+        self.video_yukle(yol, veri, kova=config.INSTAGRAM_DEPO)
+
+    def taslak_ekle(self, kayit: dict) -> None:
+        self.sb.table("instagram_posts").insert(kayit).execute()
 
 
 # ------------------------------------------------------------------ köprü
@@ -514,6 +593,7 @@ class Kopru:
         self.onceki_durum: str | None = None
         self.timelapse_zamani: float | None = None
         self.biten_durum: str | None = None
+        self.baski_basladi: float | None = None   # bu baskının başladığı an (siparişsiz baskıda timelapse'i seçmek için)
         self.kamera_hatasi: str | None = None
         # Timelapse ve kliplere Instagram'la aynı kenar kırpması (config.KOPRU_KIRP; ör. sağdan %10, kapı kenarı)
         self.kirp = video_duzenle.kirpma(config.KOPRU_KIRP)
@@ -559,6 +639,8 @@ class Kopru:
                 self.son_yazim, self.son_ozet = simdi, oz
             except Exception as e:  # ağ hatası köprüyü durdurmasın
                 log.warning("Durum yazılamadı: %s", e)
+        if durum in CALISAN and self.onceki_durum not in CALISAN:
+            self.baski_basladi = simdi
         if bitti_mi(self.onceki_durum, durum):
             self.timelapse_zamani, self.biten_durum = simdi + TIMELAPSE_BEKLEME, durum
         if durum:
@@ -632,6 +714,10 @@ class Kopru:
                 pass
 
     def _sd_indir_cevir(self, ad: str, siparis_id: int, tur: str) -> dict:
+        return self._sd_mp4(ad, lambda mp4, ad: self._yukle_ve_ekle(siparis_id, mp4, Path(ad).stem + ".mp4", tur, kaynak=ad))
+
+    def _sd_mp4(self, ad: str, kullan):
+        """SD karttaki timelapse'i indirir, MP4'e çevirir ve `kullan(mp4_yolu, ad)` sonucunu döndürür."""
         ad = guvenli_ad(ad)
         ftp = self.ftp_ac()
         try:
@@ -641,7 +727,7 @@ class Kopru:
                     ftp.retrbinary(f"RETR {TIMELAPSE_KLASORU}/{ad}", f.write)
                 cikti = os.path.join(klasor, "cikti.mp4")
                 mp4ye_cevir(self._ffmpeg(), girdi, cikti, kirp=self.kirp)
-                return self._yukle_ve_ekle(siparis_id, cikti, Path(ad).stem + ".mp4", tur, kaynak=ad)
+                return kullan(cikti, ad)
         finally:
             try:
                 ftp.quit()
@@ -673,9 +759,59 @@ class Kopru:
         if basarili:
             metin = f"🖨️ <b>Baskı bitti</b>: {html.escape(dosya)}{html.escape(etiket)}"
             metin += "\n🎞️ Timelapse siparişin video arşivine eklendi." if eklendi else ""
+            if not siparis:
+                try:
+                    metin += self.urun_baskisi_bitti(oz)
+                except Exception as e:
+                    log.warning("Baskı ürüne bağlanamadı: %s", e)
         else:
             metin = f"⚠️ <b>Baskı başarısız oldu</b>: {html.escape(dosya)}{html.escape(etiket)}"
         self.bildir(metin)
+
+    def urun_baskisi_bitti(self, oz: dict) -> str:
+        """Siparişsiz biten baskıyı üretim planındaki ürüne bağlar: "bastım" işareti, plan ve Reel taslağı.
+        Telegram mesajına eklenecek satırları döndürür (ürün bulunamadıysa boş)."""
+        if not hasattr(self.depo, "plan_urunleri"):
+            return ""
+        urun, neden = urun_bul(oz.get("dosya"), self.depo.plan_urunleri())
+        if not urun:
+            return ""
+        self.depo.urun_basildi(urun["product_id"], plani_tamamla=(urun.get("adet") or 1) <= 1)
+        nasil = "baskı adından tanındı" if neden == "ad" else "üretim planındaki tek ürün"
+        metin = f"\n📦 Ürün: <b>{html.escape(urun['ad'])}</b> ({nasil}); “bastım” işaretlendi."
+        try:
+            taslak = self.reel_taslagi(urun)
+        except Exception as e:
+            log.warning("Reel taslağı oluşturulamadı: %s", e)
+            return metin + f"\n⚠️ Reel taslağı oluşturulamadı: {html.escape(hata_ozeti(e))}"
+        if taslak:
+            metin += "\n🎬 Reel taslağı hazır; panelde Instagram sekmesinde onayını bekliyor."
+        return metin
+
+    def reel_taslagi(self, urun: dict) -> dict | None:
+        """Bu baskının timelapse'inden Instagram taslağı (status 'taslak'): video 'instagram' deposuna yüklenir,
+        açıklama ürünün günlük analizdeki metnidir. Kanca yazısı ve son kart paylaşım sırasında eklenir
+        (instagram.video_hazirla). Uygun timelapse yoksa None."""
+        dosyalar = self.sd_listele()["dosyalar"]
+        if self.baski_basladi:
+            esik = self.baski_basladi - 600
+            dosyalar = [d for d in dosyalar if not d["tarih"] or datetime.fromisoformat(d["tarih"]).timestamp() >= esik]
+        if not dosyalar:
+            return None
+        pid = int(urun["product_id"])
+
+        def yukle(mp4_yolu: str, ad: str) -> dict:
+            if os.path.getsize(mp4_yolu) > EN_BUYUK_BAYT:
+                raise RuntimeError("Video 50 MB'tan büyük")
+            # Düzenleyici {ürün}/{sayı}.mp4 bekler; "_k": köprü zaten kırptı, paylaşımda ikinci kez kırpılmaz.
+            yol = f"{pid}/{int(self.saat() * 1000)}{'_k' if self.kirp else ''}.mp4"
+            self.depo.ig_video_yukle(yol, Path(mp4_yolu).read_bytes())
+            simdi = datetime.fromtimestamp(self.saat(), timezone.utc)
+            kayit = {"product_id": pid, "video_path": yol, "caption": self.depo.son_aciklama(pid), "status": "taslak",
+                     "scheduled_at": taslak_zamani(simdi).isoformat(), "video_edit": True}
+            self.depo.taslak_ekle(kayit)
+            return {**kayit, "kaynak": ad}
+        return self._sd_mp4(dosyalar[0]["ad"], yukle)
 
     def timelapse_ekle(self, siparis: dict) -> dict | None:
         """Baskı başlangıcından sonra oluşan en yeni timelapse'i siparişe ekler (zaten ekliyse eklemez)."""

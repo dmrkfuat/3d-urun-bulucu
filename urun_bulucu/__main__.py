@@ -1,4 +1,6 @@
-"""Çalıştırma: python -m urun_bulucu"""
+"""Çalıştırma: python -m urun_bulucu            (günlük analiz)
+             python -m urun_bulucu --yoksa    (bugünün analizi zaten yapıldıysa hiçbir şey yapmadan biter;
+                                               zamanlanmış yedek çalışmalar bunu kullanır)"""
 from __future__ import annotations
 
 import sys
@@ -12,12 +14,21 @@ from .db import depo_olustur, satis_verisi
 from .kaynaklar.makerworld import MakerWorldHatasi, MakerWorldKaynak
 
 
-def calistir(bugun: date | None = None) -> int:
-    bugun = bugun or date.today()
+def calistir(bugun: date | None = None, yoksa: bool = False) -> int:
+    bugun = bugun or config.analiz_gunu()
     ayarlar = config.ayarlari_oku()
 
     depo = depo_olustur(ayarlar)
-    print(f"Veritabanı: {depo.ad}")
+    print(f"Veritabanı: {depo.ad} · analiz günü: {bugun.isoformat()}")
+    if yoksa:
+        try:
+            adet = depo.secim_sayisi(bugun)
+        except Exception as e:  # noqa: BLE001 — okunamazsa analiz yapılır (eksik gün, çift çalışmadan kötüdür)
+            print(f"UYARI: Bugünün önerileri okunamadı, analiz yapılıyor: {e}")
+            adet = 0
+        if adet:
+            print(f"{bugun.isoformat()} analizi zaten yapılmış ({adet} öneri); bu çalışma atlandı.")
+            return 0
 
     # Gerçek satışlar: satılan ürün/kategori puanda öne çıkar; gerçek süre/gram girildiyse maliyet düzelir
     # (maliyet MakerWorld verisi okunurken hesaplandığı için önce ayarlanır).
@@ -65,15 +76,25 @@ def calistir(bugun: date | None = None) -> int:
         kayitlar = pazar.kayitlari_oku(depo, urunler)   # yalnızca aynı ürünün fiyatları fiyata girer
     except Exception as e:  # noqa: BLE001 — fiyat maliyetten kalır
         print(f"UYARI: Piyasa kayıtları okunamadı: {e}")
-    # Kategorilerimiz dışındaki ürünler Türkiye'de satılıyor mu (satılmıyorsa listeye girmez).
+    # Pazar keşfinde (Türkiye'de çok satanlar) görselle eşleşen modeller: talep kanıtı ve piyasa fiyatı.
+    kesif_kaniti: dict[str, dict] = {}
     try:
-        tr_kontrol.calistir(depo, urunler, kayitlar, ayarlar, bugun, satis_ozeti=satis_ozeti)
+        en_erken = (bugun - timedelta(days=config.KESIF_KANIT_GUN)).isoformat()
+        kesif_kaniti = kesif.model_kanitlari(depo.kesif_satirlari(en_erken))
+    except Exception as e:  # noqa: BLE001 — keşif kanıtı olmadan devam edilir
+        print(f"UYARI: Pazar keşfi kanıtları okunamadı: {e}")
+    # Talep kapısı: ürün Türkiye'de satılıyor mu (satılmıyorsa listeye girmez).
+    try:
+        tr_kontrol.calistir(depo, urunler, kayitlar, ayarlar, bugun, satis_ozeti=satis_ozeti, kesif=kesif_kaniti)
     except Exception as e:  # noqa: BLE001 — kontrol edilemeyenler listeye girmez
-        tr_kontrol.isaretle(urunler, kayitlar, satis_ozeti)
+        tr_kontrol.isaretle(urunler, kayitlar, satis_ozeti, kesif_kaniti)
         print(f"UYARI: Türkiye pazar kontrolü yapılamadı: {e}")
+    # Fiyat kapısı: piyasa fiyatı bilinen üründe taban/tavan; taban tavanı aşarsa ürün listeye girmez.
     try:
-        fiyatlanan = maliyet.piyasaya_uygula(urunler, kayitlar)
-        print(f"Piyasaya göre fiyat: {len(fiyatlanan)} ürün (aynı ürünün Türkiye'deki fiyatından)")
+        fiyatlanan = maliyet.piyasaya_uygula(urunler, kayitlar, kesif_kaniti)
+        kesiften = sum(1 for u in fiyatlanan if (u.get("piyasa") or {}).get("kaynak") == "kesif")
+        print(f"Piyasaya göre fiyat: {len(fiyatlanan)} ürün (aynı ürünün Türkiye'deki fiyatından; "
+              f"{kesiften} tanesi pazar keşfinden)")
     except Exception as e:  # noqa: BLE001 — fiyat maliyetten kalır
         print(f"UYARI: Piyasa fiyatları uygulanamadı: {e}")
 
@@ -100,6 +121,7 @@ def calistir(bugun: date | None = None) -> int:
         gecmis = {}
     secimler = ozet.sec(puanli, gecmis=gecmis, bugun=bugun)
     yeni_sayi = sum(1 for s in secimler if s["product_id"] not in gecmis)
+    print(ozet.hat_ozeti(puanli, secimler))
     print(f"Öneriler: {len(secimler)} ürün, {yeni_sayi} tanesi son {config.YENI_PENCERE_GUN} günde ilk kez.")
     if ayarlar.anthropic_key and config.INSTAGRAM_LLM_ACIKLAMA:
         try:
@@ -153,7 +175,7 @@ def calistir(bugun: date | None = None) -> int:
             print(f"Görsel doğrulama: {dogrulayici.kontrol_edilen} ürün, {dogrulayici.girdi_token} girdi + "
                   f"{dogrulayici.cikti_token} çıktı token (~${dogrulayici.maliyet_usd():.3f})")
         # Bugün ilk kez aranan ürünlerin fiyatı da piyasaya göre güncellenir (puan yarın etkilenir).
-        guncel = maliyet.piyasaya_uygula([s["urun"] for s in secimler], pazar_sonuclari)
+        guncel = maliyet.piyasaya_uygula([s["urun"] for s in secimler], pazar_sonuclari, kesif_kaniti)
         for u in guncel:
             u["score_detail"].update(puanlama.fiyat_ayrintisi(u))
         if guncel:
@@ -201,4 +223,4 @@ if __name__ == "__main__":
             akis.reconfigure(encoding="utf-8")  # Windows konsolunda Türkçe karakterler için
         except AttributeError:
             pass
-    sys.exit(calistir())
+    sys.exit(calistir(yoksa="--yoksa" in sys.argv[1:]))

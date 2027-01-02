@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
+import pytest
 
 from urun_bulucu import config, ozet, puanlama, tr_kontrol
 from urun_bulucu.kaynaklar.makerworld import MakerWorldKaynak, genel_kategori
@@ -62,7 +63,14 @@ def _kayit(n, gun_once=1):
             + [{"kaynak": "sosyal", "site": "Instagram"}]}
 
 
-def test_isaretle_ve_secim_disi_birakma():
+@pytest.fixture
+def yalniz_kategori_disi(monkeypatch):
+    """Eski davranış (TALEP_KAPISI_HEPSI kapalı): talep kanıtı yalnızca kategori dışı ürünlerde aranır.
+    Kapının bütün ürünlere uygulandığı varsayılan davranış tests/test_hat.py'de denenir."""
+    monkeypatch.setattr(config, "TALEP_KAPISI_HEPSI", False)
+
+
+def test_isaretle_ve_secim_disi_birakma(yalniz_kategori_disi):
     gecen = urun(1, "Gnome A", 10, 100, kategori="Diğer · Sanat", genel=True)
     az = urun(2, "Gnome B", 10, 100, kategori="Diğer · Sanat", genel=True)
     yok = urun(3, "Gnome C", 10, 100, kategori="Diğer · Sanat", genel=True)
@@ -93,7 +101,7 @@ def test_aranacaklar_sorgusu_degisen_yeniden_aranir():
     assert [u["id"] for u in hedef] == [2, 1]      # önce kaydı olmayan, sonra metni değişen; aynı metin atlanır
 
 
-def test_aranacaklar_taze_kayit_ve_satilan_atlanir():
+def test_aranacaklar_taze_kayit_ve_satilan_atlanir(yalniz_kategori_disi):
     a = urun(1, "A", 1, 500, genel=True)
     b = urun(2, "B", 1, 900, genel=True)
     c = urun(3, "C", 1, 100, genel=True, trend_rank=4)
@@ -114,7 +122,7 @@ class _Depo:
         self.kaydedilen.extend(satirlar)
 
 
-def test_calistir_serper_ile_arar_kaydeder_isaretler():
+def test_calistir_serper_ile_arar_kaydeder_isaretler(yalniz_kategori_disi):
     istekler = []
 
     def handler(request: httpx.Request) -> httpx.Response:

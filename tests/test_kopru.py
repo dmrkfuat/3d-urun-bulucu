@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from urun_bulucu import kopru, video_duzenle
+from urun_bulucu import config, kopru, video_duzenle
 
 AYAR = kopru.KopruAyar(ip="192.0.2.10", erisim_kodu="12345678", seri="TESTSERI", ad="Bambu P1S")
 JPEG = b"\xff\xd8" + b"x" * 50 + b"\xff\xd9"
@@ -504,3 +504,135 @@ def test_gercek_ffmpeg_kare_ve_avi_donusumu(tmp_path):
         assert boyut == "288,240"
     with pytest.raises(RuntimeError):
         kopru.kareden_mp4(FFMPEG, [kare], 10, str(tmp_path / "bos.mp4"))
+
+
+# ------------------------------------------------------------------ baskı → ürün → Reel taslağı
+class UrunDepo(SahteDepo):
+    """Siparişsiz baskı: üretim planı, işaretler ve Instagram taslakları."""
+    def __init__(self, plan, aciklama="Zıplayan kurbağa 🐸"):
+        super().__init__()
+        self.plan, self.aciklama = plan, aciklama
+        self.basilan, self.ig_yuklenen, self.taslaklar = [], [], []
+
+    def plan_urunleri(self):
+        return self.plan
+
+    def urun_basildi(self, product_id, plani_tamamla):
+        self.basilan.append((product_id, plani_tamamla))
+
+    def son_aciklama(self, product_id):
+        return self.aciklama
+
+    def ig_video_yukle(self, yol, veri):
+        self.ig_yuklenen.append((yol, len(veri)))
+
+    def taslak_ekle(self, kayit):
+        self.taslaklar.append(kayit)
+
+
+PLAN = [{"product_id": 7, "ad": "Jumping Frog - Print in Place", "adet": 1},
+        {"product_id": 8, "ad": "Mini Flexi Dragon", "adet": 2},
+        {"product_id": 9, "ad": "Cat Planter", "adet": 1}]
+
+
+def test_urun_bul_baski_adindan_tanir():
+    assert kopru.ad_kelimeleri("Jumping_Frog_plate_1.gcode.3mf") == {"jumping", "frog"}
+    assert kopru.ad_kelimeleri("Jumping Frog - Print in Place") == {"jumping", "frog"}
+    assert kopru.urun_bul("Jumping Frog_plate_1", PLAN) == (PLAN[0], "ad")
+    assert kopru.urun_bul("mini flexi dragon v2 PLA", PLAN) == (PLAN[1], "ad")
+    uzun = [{"product_id": 3, "ad": "Mini Flexi Dragon – Print in Place – No AMS – 11gr"}, PLAN[2]]
+    assert kopru.urun_bul("Flexi Dragon", uzun) == (uzun[0], "ad")              # kısa baskı adı uzun ürün adında
+    assert kopru.urun_bul("0.2mm layer, 2 walls, 15% infill", PLAN) == (None, None)   # profil adı: eşleşme yok
+    assert kopru.urun_bul("Planter", PLAN) == (None, None)                      # 1/2 kelime yetmez
+    assert kopru.urun_bul(None, PLAN) == (None, None)
+    # İki ürün eşit eşleşirse hiçbiri seçilmez
+    ikiz = [{"product_id": 1, "ad": "Flexi Dragon"}, {"product_id": 2, "ad": "Dragon Flexi"}]
+    assert kopru.urun_bul("flexi dragon", ikiz) == (None, None)
+    # Ad eşleşmez ama planda tek ürün var: o ürün sayılır
+    assert kopru.urun_bul("0.2mm layer", PLAN[:1]) == (PLAN[0], "tek")
+    assert kopru.urun_bul("0.2mm layer", []) == (None, None)
+
+
+def test_urun_bul_tek_plan_kurali_kapatilabilir(monkeypatch):
+    monkeypatch.setattr(config, "KOPRU_TEK_PLAN_ESLESIR", False)
+    assert kopru.urun_bul("0.2mm layer", PLAN[:1]) == (None, None)
+
+
+def test_taslak_zamani_bugun_ya_da_yarin_aksam():
+    utc = lambda *a: datetime(*a, tzinfo=timezone.utc)  # noqa: E731
+    assert kopru.taslak_zamani(utc(2027, 1, 2, 9, 0)) == utc(2027, 1, 2, 17, 0)     # 12:00 TR → bugün 20:00 TR
+    assert kopru.taslak_zamani(utc(2027, 1, 2, 16, 30)) == utc(2027, 1, 3, 17, 0)   # 19:30 TR: bir saatten az → yarın
+    assert kopru.taslak_zamani(utc(2027, 1, 2, 21, 30)) == utc(2027, 1, 3, 17, 0)   # 00:30 TR (3 Ocak) → 3 Ocak 20:00
+
+
+def test_siparissiz_baski_urune_baglanir_ve_reel_taslagi_olusur(monkeypatch):
+    _sahte_ffmpeg(monkeypatch)
+    saat, mesajlar = Saat(datetime(2026, 11, 26, 16, 0).timestamp()), []
+    ftp = SahteFTP(DOSYALAR)
+    depo = UrunDepo(PLAN)
+    k = kopru.Kopru(AYAR, depo, "ffmpeg", ftp_ac=lambda: ftp, saat=saat, bildir=mesajlar.append)
+    k.rapor_al({"print": {"gcode_state": "RUNNING", "subtask_name": "Jumping Frog_plate_1"}})
+    k.adim()
+    saat.t += 3600                                      # 17:00'de bitti
+    k.rapor_al({"print": {"gcode_state": "FINISH"}})
+    k.adim()
+    assert not depo.basilan                             # timelapse dosyasının yazılması beklenir
+    saat.t += kopru.TIMELAPSE_BEKLEME + 1
+    k.adim()
+    assert depo.basilan == [(7, True)]                  # "bastım" işareti ve plan tamam
+    assert not depo.eklenen and not depo.yuklenen       # sipariş arşivine bir şey yazılmadı
+    assert ftp.indirilen == ["RETR /timelapse/video_yeni.avi"]   # baskı başlamadan önceki eski dosya değil
+    assert len(depo.taslaklar) == 1
+    t = depo.taslaklar[0]
+    assert t["status"] == "taslak" and t["product_id"] == 7 and t["caption"] == "Zıplayan kurbağa 🐸"
+    assert t["video_path"].startswith("7/") and t["video_path"].endswith("_k.mp4")   # köprü kırptı: ikinci kez kırpılmaz
+    assert depo.ig_yuklenen == [(t["video_path"], len(b"avi-verisi"))]
+    assert datetime.fromisoformat(t["scheduled_at"]) > datetime.fromtimestamp(saat.t, timezone.utc)
+    m = mesajlar[0]
+    assert "Baskı bitti" in m and "Jumping Frog - Print in Place" in m and "baskı adından tanındı" in m
+    assert "“bastım” işaretlendi" in m and "Reel taslağı hazır" in m
+
+
+def test_cok_adetli_plan_tamamlanmaz_ve_timelapse_yoksa_taslak_olmaz(monkeypatch):
+    _sahte_ffmpeg(monkeypatch)
+    saat, mesajlar = Saat(), []
+    depo = UrunDepo(PLAN)
+    k = kopru.Kopru(AYAR, depo, "ffmpeg", ftp_ac=lambda: SahteFTP([]), saat=saat, bildir=mesajlar.append)
+    k.rapor_al({"print": {"gcode_state": "RUNNING", "subtask_name": "Mini Flexi Dragon"}})
+    k.adim()
+    k.rapor_al({"print": {"gcode_state": "FINISH"}})
+    k.adim()
+    saat.t += kopru.TIMELAPSE_BEKLEME + 1
+    k.adim()
+    assert depo.basilan == [(8, False)]                 # 2 adet planlandı: plan açık kalır
+    assert not depo.taslaklar and "Reel taslağı" not in mesajlar[0] and "Mini Flexi Dragon" in mesajlar[0]
+
+
+def test_urun_bulunamazsa_ve_basarisiz_baskida_hicbir_sey_isaretlenmez(monkeypatch):
+    _sahte_ffmpeg(monkeypatch)
+    for durum, dosya in (("FINISH", "Bilinmeyen Parça"), ("FAILED", "Jumping Frog")):
+        saat, mesajlar = Saat(), []
+        depo = UrunDepo(PLAN)
+        k = kopru.Kopru(AYAR, depo, "ffmpeg", ftp_ac=lambda: SahteFTP(DOSYALAR), saat=saat, bildir=mesajlar.append)
+        k.rapor_al({"print": {"gcode_state": "RUNNING", "subtask_name": dosya}})
+        k.adim()
+        k.rapor_al({"print": {"gcode_state": durum}})
+        k.adim()
+        saat.t += kopru.TIMELAPSE_BEKLEME + 1
+        k.adim()
+        assert not depo.basilan and not depo.taslaklar and len(mesajlar) == 1 and "Ürün:" not in mesajlar[0]
+
+
+def test_siparis_basiliyorsa_urun_akisi_calismaz(monkeypatch):
+    _sahte_ffmpeg(monkeypatch)
+    saat, mesajlar = Saat(), []
+    depo = UrunDepo(PLAN)
+    depo.aktif = {"id": 41, "urun_adi": "Jumping Frog", "medya": [], "baski_baslangic": None}
+    k = kopru.Kopru(AYAR, depo, "ffmpeg", ftp_ac=lambda: SahteFTP(DOSYALAR), saat=saat, bildir=mesajlar.append)
+    k.rapor_al({"print": {"gcode_state": "RUNNING", "subtask_name": "Jumping Frog"}})
+    k.adim()
+    k.rapor_al({"print": {"gcode_state": "FINISH"}})
+    k.adim()
+    saat.t += kopru.TIMELAPSE_BEKLEME + 1
+    k.adim()
+    assert len(depo.eklenen) == 1 and not depo.basilan and not depo.taslaklar

@@ -1,7 +1,11 @@
 """Baskı maliyeti, önerilen satış fiyatı ve saat başına kazanç tahmini.
 
-Kaba bir tahmindir: filament gramı ve baskı süresi MakerWorld'deki P1S profilinden gelir,
-fiyatlar config.py'deki ayarlardan. Etsy/kargo ücretleri ve işçilik dahil değildir.
+TEK FİYAT FORMÜLÜ buradadır (kullanıcı kararı, 2027-01-02): günlük analiz, panelin "Fiyat" sekmesi
+(panel/fiyat.js, aynı hesabın tarayıcıdaki karşılığı) ve Shopier fiyatı aynı ayar dosyasını (panel/fiyat.json)
+kullanır; tests/test_fiyat_tek.py Python ile panelin aynı sonucu verdiğini denetler.
+
+Kaba bir tahmindir: filament gramı ve baskı süresi MakerWorld'deki P1S profilinden gelir. Etsy/kargo
+ücretleri ve işçilik dahil değildir.
 
 Önerilen fiyat önce maliyetten (maliyet × kademeli çarpan, FIYAT_KADEMELERI) hesaplanır. Aynı ürünün
 Türkiye'deki satış fiyatları biliniyorsa (e-ticaret araması) piyasaya göre fiyat kullanılır: ortancanın
@@ -9,6 +13,11 @@ biraz altı, ama maliyetin en az PIYASA_EN_AZ_KAR_CARPANI katı. Aynı ürün T�
 yeterli fiyatı yoksa) fiyat maliyetten, yani gram ve baskı süresinden hesaplanır; aynı tipteki farklı
 ürünlerin fiyatları fiyata katılmaz (kullanıcı kararı, 2026-12-09: 38 dakikada basılan 21 gramlık fidget
 çok parçalı setlerin fiyatına göre 65 yerine 290 TL çıkıyordu).
+
+Fiyat kapısı: piyasa fiyatı bilinen üründe taban (maliyet × PIYASA_EN_AZ_KAR_CARPANI) ve tavan (ortanca ×
+PIYASA_FIYAT_ORANI) hesaplanır; taban tavanı aşıyorsa ürün Türkiye'de kârla satılamaz ve listeye girmez
+(u["fiyat_kapisi"] = False; ozet.kapi). Aynı ürünün fiyatı iki yerden gelir: e-ticaret araması (market_checks)
+ve pazar keşfinde görselle eşleşen çok satan ürün kümesi (kesif.model_kanitlari).
 """
 from __future__ import annotations
 
@@ -57,9 +66,16 @@ def carpanli_fiyat(maliyet: float) -> float:
 
 
 def _yuvarla(tl: float) -> int:
-    """Fiyatı 5 TL'nin katına yukarı yuvarlar (ör. 83 → 85). Önce kuruşa yuvarlanır: 88 × 1,1 × 0,8 gibi
-    hesaplardaki küçük kayan nokta fazlası (235,0000001) tam fiyatı bir sonraki 5'e (240) atlatmasın."""
-    return int(-(-round(tl, 2) // 5) * 5)
+    """Fiyatı YUVARLAMA_TL'nin (5 TL) katına yukarı yuvarlar (ör. 83 → 85). Önce kuruşa yuvarlanır: 88 × 1,1 × 0,8
+    gibi hesaplardaki küçük kayan nokta fazlası (235,0000001) tam fiyatı bir sonraki 5'e (240) atlatmasın."""
+    adim = config.YUVARLAMA_TL
+    return int(-(-round(tl, 2) // adim) * adim)
+
+
+def shopier_fiyati(fiyat: float, kargo: float = 0) -> dict:
+    """Shopier'e yazılacak fiyat: kesinti (ve satıcı ödüyorsa kargo) düşünce elde önerilen fiyat kalır."""
+    satis = _yuvarla((fiyat + config.SHOPIER_SABIT_TL + kargo) / (1 - config.SHOPIER_KESINTI_ORANI))
+    return {"satis": satis, "kesinti": satis * config.SHOPIER_KESINTI_ORANI + config.SHOPIER_SABIT_TL}
 
 
 def piyasa_fiyati(maliyet: float, medyan: float) -> int:
@@ -67,19 +83,27 @@ def piyasa_fiyati(maliyet: float, medyan: float) -> int:
                _yuvarla(maliyet * config.PIYASA_EN_AZ_KAR_CARPANI), config.EN_DUSUK_FIYAT_TL)
 
 
-def piyasaya_uygula(urunler: list[dict], kayitlar: dict[int, dict]) -> list[dict]:
+def piyasaya_uygula(urunler: list[dict], kayitlar: dict[int, dict],
+                    kesif: dict[str, dict] | None = None) -> list[dict]:
     """Piyasa verisi olan ürünlerde önerilen fiyatı ve saatlik kazancı piyasaya göre günceller; ürüne
     'piyasa' ve 'maliyet_fiyati' ekler. Güncellenenleri döndürür. Yalnızca AYNI ürünün en az
     PIYASA_EN_AZ_FIYATLI fiyatı varsa onların ortancası kullanılır; aynı ürün yoksa fiyat maliyetten
     (gram ve süre) kalır, benzer ürünlerin fiyatına bakılmaz. Daha önce piyasaya göre fiyatlanmış bir ürünün
     kaydı artık fiyat vermiyorsa (aynı çalışmada yeniden arandı, fiyatlı ilan azaldı) maliyete göre fiyata
-    döner: fiyat, silinmiş bir kayda dayanmasın."""
+    döner: fiyat, silinmiş bir kayda dayanmasın.
+
+    `kesif` ({model numarası: kanıt}, kesif.model_kanitlari) verilirse, kendi aramasında yeterli fiyatı olmayan
+    ürün pazar keşfinde görselle eşleştiği kümenin ortancasıyla fiyatlanır. Piyasa fiyatı olan her üründe
+    taban/tavan ve 'fiyat_kapisi' yazılır."""
     guncellenen = []
     for u in urunler:
         o = kayitlar.get(u.get("id"))
-        if not o or u.get("cost_tl") is None or not u.get("print_time_min"):
+        k = (kesif or {}).get(str(u.get("external_id")))
+        if k and not (k.get("medyan") and k.get("ilan_sayisi", 0) >= config.PIYASA_EN_AZ_FIYATLI):
+            k = None
+        if (not o and not k) or u.get("cost_tl") is None or not u.get("print_time_min"):
             continue
-        sonuclar = o.get("results") or []
+        sonuclar = (o or {}).get("results") or []
         maliyet_fiyati = u.get("maliyet_fiyati") or u.get("price_tl")   # ikinci uygulamada ilk fiyat esas alınır
         fiyatlar = pazar.fiyat_kumesi(sonuclar)
         yeni = bilgi = None
@@ -87,6 +111,17 @@ def piyasaya_uygula(urunler: list[dict], kayitlar: dict[int, dict]) -> list[dict
             medyan = statistics.median(fiyatlar)
             yeni = piyasa_fiyati(u["cost_tl"], medyan)
             bilgi = {"medyan": round(medyan), "fiyatli": len(fiyatlar), "satis_sonucu": int(o.get("found_count") or 0)}
+        elif k:
+            medyan = k["medyan"]
+            yeni = piyasa_fiyati(u["cost_tl"], medyan)
+            bilgi = {"medyan": round(medyan), "fiyatli": k["ilan_sayisi"], "satis_sonucu": k["ilan_sayisi"],
+                     "kaynak": "kesif", "ad": k.get("ad")}
+        if bilgi:
+            taban, tavan = u["cost_tl"] * config.PIYASA_EN_AZ_KAR_CARPANI, medyan * config.PIYASA_FIYAT_ORANI
+            bilgi.update(taban=_yuvarla(taban), tavan=round(tavan))
+            u["fiyat_kapisi"] = tavan >= taban
+        else:
+            u.pop("fiyat_kapisi", None)
         if yeni is None:
             if not u.get("piyasa"):
                 continue
@@ -110,8 +145,14 @@ def yazi(urun: dict) -> str:
     maliyet_fiyati = urun.get("maliyet_fiyati") or d.get("maliyet_fiyati")
     fiyat = f"önerilen fiyat ~{urun['price_tl']} TL"
     if piyasa and not piyasa.get("benzer"):   # "benzer": 2026-12-09'dan önceki kayıtlarda kalmış olabilir
-        fiyat += (f" (Türkiye'deki {piyasa['fiyatli']} aynı ürünün ortancası {piyasa['medyan']} TL'ye göre; "
-                  f"maliyete göre {maliyet_fiyati} TL olurdu)")
+        nereden = (f"pazar keşfindeki {piyasa['fiyatli']} ilanın" if piyasa.get("kaynak") == "kesif"
+                   else f"Türkiye'deki {piyasa['fiyatli']} aynı ürünün")
+        fiyat += f" ({nereden} ortancası {piyasa['medyan']} TL'ye göre; maliyete göre {maliyet_fiyati} TL olurdu"
+        if piyasa.get("taban") is not None:
+            fiyat += f"; taban {piyasa['taban']} TL, tavan {piyasa['tavan']} TL"
+            if piyasa["tavan"] < urun["cost_tl"] * config.PIYASA_EN_AZ_KAR_CARPANI:
+                fiyat += ": piyasa fiyatı kârlı tabanın altında, fiyat kapısından geçmez"
+        fiyat += ")"
     tabla = ""
     if (urun.get("tabla_adedi") or 1) > 1:
         tabla = (f" · parça başına; MakerWorld profili bir tablada {urun['tabla_adedi']} adet basar"

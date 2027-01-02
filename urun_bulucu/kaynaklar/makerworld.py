@@ -342,6 +342,8 @@ def urune_cevir(tasarim: dict, kategori: str, trend_sirasi: int | None = None) -
         "license": lisans_metni,
         "license_flag": (lisans.TICARI_SERBEST if config.MAKERWORLD_HEPSI_SATILABILIR
                          else lisans.siniflandir(lisans_metni)),
+        # Gerçek lisans sınıfı: ayar hepsini satılabilir saysa da kartta ve raporda görünür.
+        "lisans_sinifi": lisans.siniflandir(lisans_metni),
         "print_time_min": sure_dk,
         "material": _malzeme(profil) or analiz.malzeme_bul(metin),
         "image_url": kapak_sec(tasarim),

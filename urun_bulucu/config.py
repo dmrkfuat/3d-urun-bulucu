@@ -1,8 +1,10 @@
 """Ayarlar: .env okuma ve sabit tercihler."""
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -11,6 +13,20 @@ KOK = Path(__file__).resolve().parent.parent
 load_dotenv(KOK / ".env")
 
 YAZICI = "Bambu Lab P1S Combo (AMS, 4 renk, 256x256x256 mm)"
+
+# --- Analiz günü ---
+# Günlük analiz 20:00'de (Türkiye) başlar ama GitHub'ın zamanlayıcısı saatlerce gecikebiliyor (son 12 çalışma
+# 23:40 ile 03:52 arasında başladı). Gece yarısından sonra başlayan gecikmiş çalışma bir önceki günün analizidir:
+# Türkiye saatiyle ANALIZ_GUN_DONUMU_SAAT'ten önce başlayan çalışma düne yazılır. Böylece gün atlanmaz ve aynı
+# güne iki kez yazılmaz. Türkiye yıl boyu UTC+3'tür (yaz saati yok).
+TURKIYE = timezone(timedelta(hours=3))
+ANALIZ_GUN_DONUMU_SAAT = 6
+
+
+def analiz_gunu(simdi: datetime | None = None) -> date:
+    simdi = simdi or datetime.now(timezone.utc)
+    return (simdi.astimezone(TURKIYE) - timedelta(hours=ANALIZ_GUN_DONUMU_SAAT)).date()
+
 
 # Bu süreden kısa baskılar "kısa" sayılır (kullanıcı tercihi).
 KISA_BASKI_SAAT = 12
@@ -91,30 +107,61 @@ TR_KONTROL_GUNLUK = 8          # günde en çok kaç ürün aranır
 TR_KONTROL_YENILEME_GUN = 30   # sonuç bu kadar gün geçerli (aynı ürün tekrar aranmaz)
 TR_KONTROL_EN_AZ_ILAN = 2      # Türkiye'de en az bu kadar 3D baskı satış ilanı olmalı (aynı veya benzer ürün)
 # Kullanıcı tercihi: MakerWorld modellerinin hepsi lisansına bakılmadan 🟢 satılabilir sayılır.
-# Asıl lisans metni raporda yine gösterilir. False yapılırsa lisansa göre sınıflandırılır.
+# Asıl lisans metni ve gerçek lisans sınıfı (score_detail.lisans_sinifi) raporda ve kartta yine gösterilir.
+# False yapılırsa lisansa göre sınıflandırılır ve puana gerçek sınıf girer.
 MAKERWORLD_HEPSI_SATILABILIR = True
+
+# --- Ürün hattı kapıları (mimari raporu, 2027-01-02; ozet.sec ve ozet.kapi) ---
+# Bir kapıdan geçemeyen ürün öneri listesine girmez. Eşikler burada; kod değiştirmeden ayarlanır.
+# Talep kapısı: True ise Türkiye'de talep kanıtı (en az TR_KONTROL_EN_AZ_ILAN satış ilanı, pazar keşfinde
+# görselle eşleşen çok satan ürün ya da senin satışın) BÜTÜN ürünlerde aranır; False ise yalnızca
+# kategorilerimiz dışındaki ürünlerde (eski davranış). Kanıtı henüz aranmamış kategori ürünü "bekliyor"
+# sayılır ve yalnızca liste dolmuyorsa girer; arandı ve ilan bulunamadıysa girmez.
+TALEP_KAPISI_HEPSI = True
+# Tekrar sınırı: son TEKRAR_PENCERE_GUN günde bundan FAZLA gün önerilen ürün listeden çıkar (dinlenir);
+# yalnızca liste başka türlü dolmuyorsa geri gelir. None: kapalı (yalnızca sıralama cezası kalır).
+TEKRAR_EN_FAZLA_GUN = 3
+# Fiyat kapısı: aynı ürünün piyasa tavanı (ortanca × PIYASA_FIYAT_ORANI) kârlı tabanın (maliyet ×
+# PIYASA_EN_AZ_KAR_CARPANI) altındaysa ürün elenir: Türkiye'de o fiyata kârla satılamaz.
+FIYAT_KAPISI = True
+# Pazar keşfinde (kesif.py) görselle eşleşen MakerWorld modeli, kümenin ortanca fiyatını ve talep kanıtını
+# alır; bu kadar günden eski keşifler sayılmaz.
+KESIF_KANIT_GUN = 35
+# Model kapısı: tanınmış marka/karakter adı taşıyan ürün (marka.py) bu kadar puan geride sıralanır; lisans
+# "satılabilir" dese bile hak sahibi şikâyetiyle ilan kaldırılabilir. 0: kapalı.
+MARKA_CEZA_PUAN = 8
 
 # Trend listesinden (MakerWorld "Trending") kaç modelin detayı çekilecek.
 MAKERWORLD_TREND_ADET = 15
 # Trend listesindeki modellere verilen bonus puan.
 TREND_BONUS = 5
 
-# --- Maliyet tahmini (rapor ve panelde gösterilir) ---
-FILAMENT_TL_KG = 800        # 1 kg filament fiyatı
-SAAT_MALIYETI_TL = 3        # baskının 1 saati: elektrik (~0,1 kWh) + nozul/tabla yıpranması
-FIRE_ORANI = 0.10           # hatalı baskı ve renk değişimi atığı için filamente eklenen pay
-# Önerilen satış fiyatı = maliyet × çarpan; çarpan maliyete göre kademelidir, pahalı ürün fazla pahalanmasın
-# ve satış sürsün. (maliyet eşiği TL, çarpan): maliyet eşik ve üstündeyse o çarpan kullanılır. Eşik geçilince
-# fiyat düşmez: önceki kademenin eşikteki fiyatı taban kalır (ör. maliyet 55 TL → 2,5 × 55 = 137,5 değil
-# 3 × 50 = 150; maliyet 60 TL'den sonra 2,5 × maliyet). Raporlarda maliyet ortancası ~40 TL (2026-12-08).
-FIYAT_KADEMELERI = ((0, 3.0), (50, 2.5))
-EN_DUSUK_FIYAT_TL = 50      # önerilen fiyat bunun altına inmez
+# --- Tek fiyat formülü (maliyet.py): ayarlar panel/fiyat.json'da durur ---
+# Günlük analiz, panelin "Fiyat" sekmesi ve Shopier fiyatı aynı dosyayı okur; fiyat yalnızca orada değişir
+# (kullanıcı kararı, 2027-01-02: tek formül, canlı günlük analizin hesabı). Aynı baskı her yerde aynı fiyatı verir.
+#   maliyet = gram × (1 + fire) × filament TL/kg ÷ 1000 + baskı saati × saat maliyeti
+#   fiyat   = maliyet × kademeli çarpan (en az EN_DUSUK_FIYAT_TL, YUVARLAMA_TL'nin katına yukarı)
+# Kademeler (maliyet eşiği TL, çarpan): maliyet eşik ve üstündeyse o çarpan kullanılır. Eşik geçilince fiyat
+# düşmez: önceki kademenin eşikteki fiyatı taban kalır (maliyet 55 TL → 2,5 × 55 = 137,5 değil 3 × 50 = 150).
+# 90 g / 6 saat: (79,2 + 18) × 2,5 = 243 → 245 TL.
+FIYAT_AYAR_DOSYASI = KOK / "panel" / "fiyat.json"
+FIYAT_AYARI: dict = json.loads(FIYAT_AYAR_DOSYASI.read_text(encoding="utf-8"))
+FILAMENT_TL_KG = FIYAT_AYARI["filament_tl_kg"]          # 1 kg filament fiyatı
+SAAT_MALIYETI_TL = FIYAT_AYARI["saat_maliyeti_tl"]      # baskının 1 saati: elektrik (~0,1 kWh) + nozul/tabla yıpranması
+FIRE_ORANI = FIYAT_AYARI["fire_orani"]                  # hatalı baskı ve renk değişimi atığı için filamente eklenen pay
+FIYAT_KADEMELERI = tuple((esik, carpan) for esik, carpan in FIYAT_AYARI["fiyat_kademeleri"])
+EN_DUSUK_FIYAT_TL = FIYAT_AYARI["en_dusuk_fiyat_tl"]    # önerilen fiyat bunun altına inmez
+YUVARLAMA_TL = FIYAT_AYARI["yuvarlama_tl"]              # fiyat bunun katına yukarı yuvarlanır
 
-# Piyasaya göre fiyat: ürünün Türkiye'deki 3D baskı benzerlerinin en az PIYASA_EN_AZ_FIYATLI fiyatı
-# biliniyorsa önerilen fiyat = ortanca × PIYASA_FIYAT_ORANI (biraz altında, rekabetçi); ama
-# maliyetin PIYASA_EN_AZ_KAR_CARPANI katından aşağı inmez.
-PIYASA_FIYAT_ORANI = 0.9
-PIYASA_EN_AZ_KAR_CARPANI = 1.5
+# Piyasaya göre fiyat: aynı ürünün Türkiye'deki en az PIYASA_EN_AZ_FIYATLI fiyatı biliniyorsa önerilen fiyat =
+# ortanca × PIYASA_FIYAT_ORANI (biraz altında, rekabetçi); ama maliyetin PIYASA_EN_AZ_KAR_CARPANI katından
+# aşağı inmez.
+PIYASA_FIYAT_ORANI = FIYAT_AYARI["piyasa_fiyat_orani"]
+PIYASA_EN_AZ_KAR_CARPANI = FIYAT_AYARI["piyasa_en_az_kar_carpani"]
+# Shopier'e yazılacak fiyat = (önerilen + sabit + kargo) ÷ (1 − kesinti). Oran tahmindir (yeni satıcı için
+# ~%5,99 + 0,49 TL); kesin oran Shopier panelinde görünür, değişirse fiyat.json güncellenir.
+SHOPIER_KESINTI_ORANI = FIYAT_AYARI["shopier_kesinti_orani"]
+SHOPIER_SABIT_TL = FIYAT_AYARI["shopier_sabit_tl"]
 PIYASA_EN_AZ_FIYATLI = 2    # kullanıcı kararı, 2026-12-09: 3'ten 2'ye indi (aynı ürünün 2 fiyatlı ilanı yeter)
 # Aynı ürün Türkiye'de satılmıyorsa fiyat maliyetten (gram ve süre, FIYAT_KADEMELERI) hesaplanır. Aynı
 # tipteki farklı ürünlerin fiyatları yalnızca bilgi olarak gösterilir, fiyata katılmaz (kullanıcı kararı,
@@ -258,6 +305,11 @@ INSTAGRAM_KIRP = {"sol": 0.0, "sag": 0.10, "ust": 0.0, "alt": 0.0}
 # Yazıcı köprüsünün siparişe eklediği timelapse ve kameradan çekilen kliplere uygulanan kırpma (varsayılan:
 # Instagram'la aynı). Bu videolar Instagram'a planlanırsa düzenlemede ikinci kez kırpılmaz (yol "_k" ile biter).
 KOPRU_KIRP = INSTAGRAM_KIRP
+# Üretim → video hattı (kopru.py): baskı bitince köprü, baskı işinin adından üretim planındaki ürünü tanır,
+# "bastım" işaretini koyar ve timelapse'ten bir Reel taslağı oluşturur; taslak panelde onaylanınca paylaşılır.
+KOPRU_URUN_ESLESME_ORANI = 0.6      # ürün adındaki kelimelerin en az bu kadarı baskı işinin adında geçmeli
+KOPRU_TEK_PLAN_ESLESIR = True       # ad eşleşmezse ve planda basılmamış tek ürün varsa o ürün sayılır
+INSTAGRAM_TASLAK_SAAT = 20          # taslağa önerilen paylaşım saati (Türkiye); panelde onaylarken değiştirilebilir
 INSTAGRAM_KANCA_SN = 2.5            # kanca yazısı videonun ilk kaç saniyesinde görünür
 INSTAGRAM_SON_KART_SN = 2.5         # sona eklenen sipariş kartının süresi (0: eklenmez)
 # Shopier mağazası; adresi Instagram profilindeki linkte durur (açıklamadaki bağlantı tıklanmaz). Doluysa

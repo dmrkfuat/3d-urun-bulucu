@@ -5,6 +5,7 @@ kısa baskı süresi 10, lisans uygunluğu 5. Etsy talep listesiyle eşleşen ü
 trend listesindekiler +5, sezon ürünleri +5 bonus alır; Türkiye piyasa verisi olanlar -3..+5
 (piyasa bonusu). Etsy API'de benzerleri çok favorilenenler +1..+5 (liste bonusuyla büyük olan),
 Instagram'da iyi/kötü giden kategoriler -2..+4, senin sattığın ürün +3 / sattığın kategori +1..+2.
+Adında tanınmış marka/karakter geçen ürün config.MARKA_CEZA_PUAN kadar düşer (marka.py).
 En fazla 100. Popülerlik ve artış, her kaynağın
 kendi en yükseğine göre 0-1 arasına çekilir (ileride başka kaynak eklenirse diye).
 """
@@ -13,7 +14,7 @@ from __future__ import annotations
 import math
 from datetime import date, datetime
 
-from . import analiz, config, lisans, sezon, siparis, talep
+from . import analiz, config, lisans, marka, sezon, siparis, talep
 from . import etsy as etsy_mod
 from .config import KISA_BASKI_SAAT, TREND_BONUS
 
@@ -82,7 +83,8 @@ def fiyat_ayrintisi(u: dict) -> dict:
     """score_detail'e yazılan fiyat bilgisi (panel ve rapor için)."""
     p = u.get("piyasa")
     return {"fiyat_kaynagi": "piyasa" if p else "maliyet",
-            "maliyet_fiyati": u.get("maliyet_fiyati"), "piyasa_bilgisi": u.get("piyasa")}
+            "maliyet_fiyati": u.get("maliyet_fiyati"), "piyasa_bilgisi": u.get("piyasa"),
+            "fiyat_kapisi": u.get("fiyat_kapisi")}
 
 
 def _gun_farki(baslangic: str | None, bugun: date) -> int:
@@ -158,6 +160,9 @@ def puanla(urunler: list[dict], onceki: dict[int, dict], bugun: date,
             puan += sezon.SEZON_BONUS
         p_bonus, p_metin = piyasa_bonusu(u)
         puan += p_bonus
+        markalar = marka.bul(u.get("name"))
+        marka_cezasi = config.MARKA_CEZA_PUAN if markalar else 0
+        puan -= marka_cezasi
         u["score"] = round(max(0.0, min(100.0, puan)), 1)
         u["score_detail"] = {
             **{k: round(v, 3) for k, v in bilesen.items()},
@@ -169,6 +174,10 @@ def puanla(urunler: list[dict], onceki: dict[int, dict], bugun: date,
             "piyasa": p_metin,
             "piyasa_bonusu": p_bonus,
             "turkiye": u.get("tr_kontrol"),
+            "talep": {True: "var", False: "yok"}.get(u.get("tr_satista"), "bekliyor"),
+            "lisans_sinifi": u.get("lisans_sinifi") or lisans.siniflandir(u.get("license")),
+            "marka": markalar or None,
+            "marka_cezasi": marka_cezasi or None,
             "etsy_favori": u.get("etsy_favori"),
             "etsy_bonusu": etsy_api or None,
             "instagram": ig_metin,
